@@ -4,6 +4,8 @@
  * NEXUS_GAS_SECRET (32-4096 characters), NEXUS_ENVIRONMENT (production/development),
  * NEXUS_GAS_MAILBOX (exact effective-user/server mailbox).
  * Copy appsscript.customer_application.json into the GAS project's manifest.
+ * SpreadsheetApp.openById requires the full spreadsheets scope, not readonly.
+ * That scope permits editing, but this bridge never writes to the spreadsheet.
  * Run testNexusBridge first; installNexusBridgeTrigger is an EXPLICIT opt-in.
  * GmailApp needs the FULL https://mail.google.com/ scope (broad mailbox access).
  * No advanced Gmail service or Google Cloud API enablement is required.

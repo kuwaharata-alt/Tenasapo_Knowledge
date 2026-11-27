@@ -65,6 +65,56 @@ document.getElementById('result').textContent = 'PASS: genre forms';
         source = source.replace('</body>', harness + '</body>', 1)
         self.run_offline_page(source, expected='PASS: genre forms')
 
+    def test_registration_parent_genre_headings_match_list_order(self):
+        FAQCategory.objects.create(parent_name='Azure', middle_name='cloud')
+        FAQCategory.objects.create(parent_name='Microsoft 365', middle_name='office')
+        FAQCategory.objects.create(parent_name='運用・保守', middle_name='maintenance')
+        for prefix, dom in (('article', 'faq'), ('tip', 'tips'), ('project_document', 'document')):
+            with self.subTest(kind=prefix):
+                response = self.client.get(reverse(prefix + '_create'))
+                # The presentation order must not reorder the browser's source data.
+                data = response.context['category_browser']
+                self.assertEqual([parent['name'] for parent in data],
+                                 sorted(parent['name'] for parent in data))
+                checks = '''
+const pane = document.getElementById('DOMCategoryParentPane');
+const selector = document.getElementById('DOMCategoryGenre');
+const headings = [...pane.querySelectorAll('.category-genre-heading')];
+const keys = ['client', 'infrastructure', 'applications', 'operations', 'other'];
+assert(JSON.stringify(headings.map(heading => heading.dataset.genreKey)) === JSON.stringify(keys), 'list genre order');
+assert(headings.map(heading => heading.textContent).join('|') === 'クライアント環境|システム基盤|業務アプリ・サービス|共通業務・運用|その他', 'list genre labels');
+assert(JSON.stringify([...selector.options].slice(1).map(option => option.value)) === JSON.stringify(keys), 'selector genre order');
+const parents = new Map(BROWSER_DATA.map(parent => [parent.name, parent.genre_key]));
+const seen = [];
+let currentGenre;
+[...pane.children].forEach(row => {
+ if (row.classList.contains('category-genre-heading')) currentGenre = row.dataset.genreKey;
+ else if (row.dataset.parentName) {
+  assert(parents.get(row.dataset.parentName) === currentGenre, 'parent under matching heading');
+  seen.push(row.dataset.parentName);
+ }
+});
+assert(seen.length === parents.size && new Set(seen).size === parents.size, 'each parent exactly once');
+keys.forEach(key => {
+ selector.value = key; change(selector);
+ assert(headings.filter(heading => getComputedStyle(heading).display !== 'none').map(heading => heading.dataset.genreKey).join(',') === key, 'only selected heading visible');
+});
+selector.value = ''; change(selector);
+assert(headings.every(heading => getComputedStyle(heading).display !== 'none'), 'all headings restored');
+'''.replace('DOM', dom).replace('BROWSER_DATA', json.dumps(data, ensure_ascii=False))
+                self.browser(response, checks, multi=prefix != 'project_document')
+
+    def test_registration_omits_empty_genre_headings(self):
+        FAQCategory.objects.exclude(pk__in=[self.pc.pk, self.child.pk, self.other.pk]).delete()
+        for prefix, dom in (('article', 'faq'), ('tip', 'tips'), ('project_document', 'document')):
+            with self.subTest(kind=prefix):
+                response = self.client.get(reverse(prefix + '_create'))
+                checks = '''
+const pane = document.getElementById('DOMCategoryParentPane');
+assert([...pane.querySelectorAll('.category-genre-heading')].map(heading => heading.dataset.genreKey).join(',') === 'client,infrastructure,other', 'only populated genre headings');
+'''.replace('DOM', dom)
+                self.browser(response, checks, multi=prefix != 'project_document')
+
     def test_qa_and_tips_create_edit_and_error_multi_ids(self):
         for model, prefix, dom in ((KnowledgeArticle, 'article', 'faq'), (TipsArticle, 'tip', 'tips')):
             item = model.objects.create(title='既存', body='本文', created_by=self.user,
@@ -87,8 +137,12 @@ const hidden = document.getElementById('DOMCategoryHiddenContainer');
 const ids = () => [...hidden.querySelectorAll('input')].map(input => input.value).sort().join(',');
 assert(ids() === INITIAL_IDS, 'initial IDs');
 assert(selector.value === INITIAL_GENRE, 'initial/edit/error genre');
+const headings = [...pane.querySelectorAll('.category-genre-heading')];
+const visibleHeadings = () => headings.filter(heading => getComputedStyle(heading).display !== 'none').map(heading => heading.dataset.genreKey).join(',');
+assert(visibleHeadings() === (INITIAL_GENRE || headings.map(heading => heading.dataset.genreKey).join(',')), 'initial heading visibility');
 if (INITIAL_GENRE) assert(document.querySelector('[data-category-id="CHILD_ID"]').checked, 'initial child restored');
 selector.value = 'client'; change(selector);
+assert(visibleHeadings() === 'client', 'hidden empty genre headings');
 assert(visible(pane).includes('PC') && !visible(pane).includes('サーバー') && !visible(pane).includes('未来の親'), 'client parents');
 pane.querySelector('[data-parent-name="PC"]').click();
 document.querySelector('[data-category-id="PC_ID"]').click();

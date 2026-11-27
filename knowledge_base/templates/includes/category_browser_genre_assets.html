@@ -1,5 +1,11 @@
 <style>
     .category-browser [data-parent-name][hidden] { display: none !important; }
+    .category-browser .category-genre-heading[hidden] { display: none !important; }
+    .category-browser .category-genre-heading {
+        padding: .65rem .8rem .3rem; font-size: .9rem; font-weight: 700;
+        color: var(--tk-muted, #6c757d); background: var(--tk-soft, #f8f9fa);
+    }
+    .category-browser .category-genre-parent { padding-left: calc(.8rem + 1em); }
 </style>
 <script>
 // 表示専用。カテゴリのID・名称・投稿値には触れない。
@@ -9,7 +15,26 @@ window.setupCategoryBrowserGenre = function ({data, selectorId, parentPane, init
     const keyOf = parent => parent.genre_key || 'other';
     const nameOf = parent => parent.genre_name || 'その他';
     const genres = new Map();
-    data.forEach(parent => genres.set(keyOf(parent), nameOf(parent)));
+    const displayData = [...data].sort((a, b) => (a.genre_order ?? 999) - (b.genre_order ?? 999));
+    displayData.forEach(parent => genres.set(keyOf(parent), nameOf(parent)));
+    const parentRows = [...parentPane.querySelectorAll('[data-parent-name]')];
+    const headings = new Map();
+    genres.forEach((name, key) => {
+        const rows = parentRows.filter(row => displayData.some(parent =>
+            parent.name === row.dataset.parentName && keyOf(parent) === key));
+        if (!rows.length) return;
+        const heading = document.createElement('div');
+        heading.className = 'category-genre-heading';
+        heading.dataset.genreKey = key;
+        heading.textContent = name;
+        parentPane.appendChild(heading);
+        headings.set(key, heading);
+        // Move existing nodes so their category click handlers remain attached.
+        rows.forEach(row => {
+            row.classList.add('category-genre-parent');
+            parentPane.appendChild(row);
+        });
+    });
     genres.forEach((name, key) => {
         const option = document.createElement('option');
         option.value = key;
@@ -37,6 +62,9 @@ window.setupCategoryBrowserGenre = function ({data, selectorId, parentPane, init
         const candidates = data.filter(parent => !selector.value || keyOf(parent) === selector.value);
         parentPane.querySelectorAll('[data-parent-name]').forEach(row => {
             row.hidden = !candidates.some(parent => parent.name === row.dataset.parentName);
+        });
+        headings.forEach((heading, key) => {
+            heading.hidden = !!selector.value && key !== selector.value;
         });
         if (parentSelect) {
             [...parentSelect.options].forEach(option => {

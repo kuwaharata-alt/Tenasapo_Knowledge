@@ -243,6 +243,7 @@ SOCIALACCOUNT_PROVIDERS = {
 
 SESSION_COOKIE_AGE = 60 * 30
 SESSION_SAVE_EVERY_REQUEST = True
+SESSION_ENGINE = 'tenasapo_knowledge.session_backend'
 
 # 業務上のユーザー役割
 # 注: 管理者は権限フィールドで管理、システナ/カスタマーはユーザー区分で管理

@@ -1,0 +1,114 @@
+<div class="modal fade" id="downloadHistoryModal" tabindex="-1" aria-labelledby="downloadHistoryModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="downloadHistoryModalLabel">ダウンロード履歴</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="閉じる"></button>
+            </div>
+            <div class="modal-body p-3">
+                <h6 id="downloadHistoryDocTitle" class="mb-3 fw-bold text-primary"></h6>
+                <p class="small text-muted">本機能導入後のダウンロード操作を記録します。PDFの表示のみは含まれません。端末への保存完了を保証する履歴ではありません。</p>
+                <div class="table-responsive">
+                    <table class="table table-bordered table-striped align-middle mb-0" style="font-size:0.9rem;">
+                        <thead class="table-light">
+                            <tr>
+                                <th scope="col">ダウンロード日時</th>
+                                <th scope="col">利用者</th>
+                                <th scope="col">種別</th>
+                                <th scope="col">ファイル名</th>
+                                <th scope="col">版</th>
+                            </tr>
+                        </thead>
+                        <tbody id="downloadHistoryTableBody"></tbody>
+                    </table>
+                </div>
+                <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mt-3">
+                    <span id="downloadHistoryPageStatus" class="small text-muted" role="status" aria-live="polite"></span>
+                    <nav aria-label="ダウンロード履歴のページ切替" class="d-flex gap-2">
+                        <button id="downloadHistoryPrevious" class="btn btn-outline-secondary btn-sm" type="button" disabled>前へ</button>
+                        <button id="downloadHistoryNext" class="btn btn-outline-secondary btn-sm" type="button" disabled>次へ</button>
+                    </nav>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">閉じる</button>
+            </div>
+        </div>
+    </div>
+</div>
+<script>
+(() => {
+    const modalEl = document.getElementById('downloadHistoryModal');
+    const body = document.getElementById('downloadHistoryTableBody');
+    const status = document.getElementById('downloadHistoryPageStatus');
+    const previous = document.getElementById('downloadHistoryPrevious');
+    const next = document.getElementById('downloadHistoryNext');
+    let endpoint = '';
+    let page = 1;
+    let requestSequence = 0;
+
+    function showMessage(message, error = false) {
+        const cell = document.createElement('td');
+        cell.colSpan = 5;
+        cell.className = 'text-center ' + (error ? 'text-danger' : 'text-muted');
+        cell.textContent = message;
+        const row = document.createElement('tr');
+        row.appendChild(cell);
+        body.replaceChildren(row);
+    }
+
+    async function loadPage(number) {
+        const sequence = ++requestSequence;
+        previous.disabled = true;
+        next.disabled = true;
+        status.textContent = '読み込み中...';
+        showMessage('履歴データを読み込んでいます...');
+        try {
+            const url = new URL(endpoint, window.location.href);
+            url.searchParams.set('page', String(number));
+            const response = await fetch(url.href, {cache: 'no-store', credentials: 'same-origin'});
+            if (!response.ok) throw new Error('履歴を取得できませんでした。');
+            const data = await response.json();
+            if (!data.ok || !Array.isArray(data.history)) throw new Error('履歴を取得できませんでした。');
+            if (sequence !== requestSequence) return;
+            body.replaceChildren();
+            if (!data.history.length) showMessage('ダウンロード履歴はありません。');
+            data.history.forEach(item => {
+                const row = document.createElement('tr');
+                [item.downloaded_at, item.downloaded_by_name, item.file_type, item.filename, item.revision_label].forEach((value, index) => {
+                    const cell = document.createElement('td');
+                    cell.textContent = value || '-';
+                    if (index === 0) cell.className = 'text-nowrap';
+                    if (index === 3) cell.style.overflowWrap = 'anywhere';
+                    if (index === 1 && item.downloaded_by_username) {
+                        const login = document.createElement('div');
+                        login.className = 'small text-muted';
+                        login.textContent = item.downloaded_by_username;
+                        cell.appendChild(login);
+                    }
+                    row.appendChild(cell);
+                });
+                body.appendChild(row);
+            });
+            page = data.page;
+            status.textContent = `全${data.total}件（${data.page} / ${data.num_pages}ページ）`;
+            previous.disabled = !data.has_previous;
+            next.disabled = !data.has_next;
+        } catch (error) {
+            if (sequence !== requestSequence) return;
+            showMessage('履歴を取得できませんでした。権限を確認して、もう一度開いてください。', true);
+            status.textContent = '取得エラー';
+        }
+    }
+
+    window.openDownloadHistoryModal = function(button) {
+        endpoint = button.dataset.downloadHistoryUrl;
+        document.getElementById('downloadHistoryDocTitle').textContent = button.dataset.documentTitle;
+        bootstrap.Modal.getOrCreateInstance(modalEl).show();
+        return loadPage(1);
+    };
+    previous.addEventListener('click', () => loadPage(page - 1));
+    next.addEventListener('click', () => loadPage(page + 1));
+    modalEl.addEventListener('hidden.bs.modal', () => { ++requestSequence; });
+})();
+</script>

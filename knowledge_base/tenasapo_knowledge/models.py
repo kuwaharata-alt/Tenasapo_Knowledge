@@ -937,6 +937,37 @@ class ProjectDocumentRevisionHistory(models.Model):
         return ''
 
 
+class ProjectDocumentDownloadHistory(models.Model):
+    """Download-time snapshots survive account and revision changes/deletion."""
+
+    FILE_TYPE_CHOICES = (('office', 'Office'), ('pdf', 'PDF'))
+
+    document = models.ForeignKey(
+        ProjectDocument, on_delete=models.CASCADE, related_name='download_history',
+        verbose_name='対象ドキュメント',
+    )
+    revision = models.ForeignKey(
+        ProjectDocumentRevisionHistory, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='download_history', verbose_name='対象改訂版',
+    )
+    downloaded_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='project_document_downloads', verbose_name='ダウンロード者',
+    )
+    downloaded_by_name = models.CharField('ダウンロード者名', max_length=150)
+    downloaded_by_username = models.CharField('ダウンロード者ログインID', max_length=150)
+    downloaded_at = models.DateTimeField('ダウンロード日時', auto_now_add=True)
+    file_type = models.CharField('ファイル種別', max_length=10, choices=FILE_TYPE_CHOICES)
+    filename = models.CharField('ファイル名', max_length=255)
+    revision_label = models.CharField('版', max_length=50)
+
+    class Meta:
+        verbose_name = 'ドキュメントダウンロード履歴'
+        verbose_name_plural = 'ドキュメントダウンロード履歴'
+        ordering = ['-downloaded_at', '-id']
+        indexes = [models.Index(fields=['document', '-downloaded_at'], name='doc_download_doc_time_idx')]
+
+
 class LoginHistory(models.Model):
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL,

@@ -1,11 +1,14 @@
 from django.conf import settings
 from django.contrib import messages
-from django.contrib.auth import logout
+from django.contrib.auth import SESSION_KEY, logout
 from django.contrib.auth.middleware import LoginRequiredMiddleware
 from django.contrib.sessions.exceptions import SessionInterrupted
 from django.contrib.sessions.middleware import SessionMiddleware
 from django.shortcuts import redirect
 from django.urls import reverse
+
+from .features.shared.access import is_systena_account
+from .session_backend import SYSTENA_SERVER_EXPIRY, SYSTENA_SERVER_EXPIRY_MARKER
 
 
 ACCOUNT_VIEW_MODE_SESSION_KEY = 'account_view_mode'
@@ -20,10 +23,36 @@ PUBLIC_AUTH_PATH_PREFIXES = (
 
 class SafeSessionMiddleware(SessionMiddleware):
     def process_response(self, request, response):
+        browser_session = False
+        session = getattr(request, 'session', None)
+        match = getattr(request, 'resolver_match', None)
+        signed_endpoint = getattr(
+            getattr(match, 'func', None), 'customer_application_signed_endpoint', False,
+        )
+        # Never extend a failed request or recreate a flushed/anonymous session.
+        # Signed GAS endpoints do not participate in browser authentication.
+        if (response.status_code < 500 and not signed_endpoint
+                and session is not None and not session.is_empty()
+                and SESSION_KEY in session):
+            user = getattr(request, 'user', None)
+            if user is not None and user.is_authenticated:
+                browser_session = is_systena_account(user)
+                expiry = session.get('_session_expiry')
+                if browser_session:
+                    if expiry != SYSTENA_SERVER_EXPIRY_MARKER:
+                        session.set_expiry(SYSTENA_SERVER_EXPIRY)
+                elif expiry == SYSTENA_SERVER_EXPIRY_MARKER:
+                    session.set_expiry(None)
         try:
-            return super().process_response(request, response)
+            response = super().process_response(request, response)
         except SessionInterrupted:
             return response
+        if browser_session and settings.SESSION_COOKIE_NAME in response.cookies:
+            # Strip only lifetime attributes; keep security/domain/path/Vary.
+            cookie = response.cookies[settings.SESSION_COOKIE_NAME]
+            cookie['expires'] = ''
+            cookie['max-age'] = ''
+        return response
 
 
 class LoginRequiredExceptAssetsMiddleware(LoginRequiredMiddleware):

@@ -44,6 +44,19 @@ def get_forced_account_view_mode(user):
     return mode if mode in ACCOUNT_VIEW_MODES else ''
 
 
+def is_systena_account(user):
+    """実所属を判定する。表示モード・管理者権限から所属を推測しない。"""
+    if not user or not user.is_authenticated:
+        return False
+
+    profile = getattr(user, 'knowledge_profile', None)
+    if profile is not None:
+        from ...models import UserProfile
+
+        return profile.user_type == UserProfile.USER_TYPE_SYSTENA
+    return user.groups.filter(name=SYSTENA_GROUP_NAME).exists()
+
+
 def in_group(user, group_name):
     if not user.is_authenticated:
         return False

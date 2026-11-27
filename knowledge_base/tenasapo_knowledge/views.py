@@ -15,7 +15,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 _logger = logging.getLogger(__name__)
 
 from django.contrib import messages
-from django.contrib.auth.decorators import login_required
+from django.contrib.auth.decorators import login_not_required, login_required
 from django.contrib.auth.tokens import default_token_generator
 from django.contrib.auth.forms import PasswordChangeForm, SetPasswordForm
 from django.contrib.auth.password_validation import validate_password
@@ -27,6 +27,7 @@ from django.contrib.auth.models import Group
 from django.contrib.auth.mixins import UserPassesTestMixin
 from django.conf import settings
 from django.core.exceptions import ValidationError
+from django.core.paginator import Paginator
 from django.core.validators import validate_email
 from django.db import IntegrityError, transaction
 from django.db.models import Count, F, Prefetch, Q
@@ -47,6 +48,7 @@ import os
 import sys
 from django.urls import reverse, reverse_lazy
 from django.utils.crypto import get_random_string, salted_hmac
+from django.utils.decorators import method_decorator
 from django.utils.encoding import force_bytes
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.utils.http import urlsafe_base64_encode
@@ -92,6 +94,7 @@ from .models import (
     LoginHistory,
     Manual,
     ProjectDocument,
+    ProjectDocumentDownloadHistory,
     ProjectDocumentRevisionHistory,
     RelatedTag,
     RevisionHistory,
@@ -125,7 +128,7 @@ from .features.shared.access import (
     ADMIN_GROUP_NAME, SYSTENA_GROUP_NAME, CUSTOMER_GROUP_NAME, REVIEWER_GROUP_NAME,
     DEMO_GROUP_NAME, ACCOUNT_VIEW_MODE_SESSION_KEY, ACCOUNT_VIEW_MODE_DEMO,
     ACCOUNT_VIEW_MODE_CS, ACCOUNT_VIEW_MODES, get_forced_account_view_mode,
-    in_group, is_reviewer_user, can_edit_article, is_admin_account,
+    in_group, is_systena_account, is_reviewer_user, can_edit_article, is_admin_account,
     can_use_favorite, can_use_convenience_favorite, resolve_next_path,
     StaffRequiredMixin,
 )
@@ -505,14 +508,7 @@ class LoginLandingPageView(TemplateView):
 
 
 def can_switch_account_view_mode(user):
-    if not user.is_authenticated:
-        return False
-
-    profile = getattr(user, 'knowledge_profile', None)
-    if profile is not None:
-        return profile.user_type == UserProfile.USER_TYPE_SYSTENA
-
-    return user.groups.filter(name=SYSTENA_GROUP_NAME).exists()
+    return is_systena_account(user)
 
 
 @login_required
@@ -906,6 +902,26 @@ class KnowledgeFileDownloadView(View):
 
         file_handle = file_field.open('rb')
         response = FileResponse(file_handle, as_attachment=as_attachment, filename=filename)
+        if as_attachment and isinstance(obj, (ProjectDocument, ProjectDocumentRevisionHistory)):
+            try:
+                revision = obj if isinstance(obj, ProjectDocumentRevisionHistory) else None
+                revision_label = '現行版'
+                if revision is not None:
+                    revision_label = '改訂版 ' + timezone.localtime(revision.updated_at).strftime('%Y/%m/%d %H:%M:%S')
+                ProjectDocumentDownloadHistory.objects.create(
+                    document_id=revision.document_id if revision is not None else obj.pk,
+                    revision=revision,
+                    downloaded_by=request.user,
+                    downloaded_by_name=resolve_user_display_name(request.user)[:150],
+                    downloaded_by_username=request.user.get_username()[:150],
+                    file_type='office' if field_name == 'file_office' else 'pdf',
+                    filename=filename[:255],
+                    revision_label=revision_label,
+                )
+            except Exception:
+                # Never return an unrecorded attachment; also release the opened file.
+                response.close()
+                raise
         if not as_attachment:
             response['Content-Disposition'] = f'inline; filename="{filename}"'
         return response
@@ -4602,6 +4618,10 @@ class FAQCategoryCreateView(StaffRequiredMixin, FormView):
         for parent in parent_map.values():
             parent['middles'] = list(parent['middles'].values())
             browser.append(parent)
+        # Share the list's genre order without changing initial-selection priority.
+        for order, group in enumerate(group_parents_by_genre(browser)):
+            for parent in group['parents']:
+                parent['genre_order'] = order
         return browser
 
     def form_valid(self, form):
@@ -5527,6 +5547,7 @@ class ProjectDocumentListView(ListView):
             [group['name'] for group in parent_categories],
         )
         context['can_create_document'] = can_edit_article(self.request.user)
+        context['can_view_document_download_history'] = can_view_view_history(self.request)
         context.update(knowledge_genre_context(self.request, parent_categories, all_category_texts))
         self.category_navigation_context(context)
         return context
@@ -5805,6 +5826,39 @@ class ProjectDocumentDeleteView(View):
         document.delete()
         messages.success(request, f'ドキュメント「{title}」を削除しました。')
         return redirect('project_document_list')
+
+
+class ProjectDocumentDownloadHistoryAPIView(View):
+    @method_decorator(login_not_required)
+    def dispatch(self, request, *args, **kwargs):
+        # Check before resolving even the document: anonymous callers get API 403.
+        if not can_view_view_history(request):
+            response = JsonResponse({'ok': False, 'error': '閲覧権限がありません。'}, status=403)
+        else:
+            response = super().dispatch(request, *args, **kwargs)
+        response['Cache-Control'] = 'private, no-store'
+        return response
+
+    def get(self, request, *args, **kwargs):
+        document = get_object_or_404(ProjectDocument, pk=self.kwargs.get('pk'))
+        page = Paginator(document.download_history.all(), 50).get_page(request.GET.get('page'))
+        return JsonResponse({
+            'ok': True,
+            'title': document.title,
+            'history': [{
+                'downloaded_at': timezone.localtime(item.downloaded_at).strftime('%Y/%m/%d %H:%M:%S'),
+                'downloaded_by_name': item.downloaded_by_name,
+                'downloaded_by_username': item.downloaded_by_username,
+                'file_type': item.get_file_type_display(),
+                'filename': item.filename,
+                'revision_label': item.revision_label,
+            } for item in page],
+            'page': page.number,
+            'num_pages': page.paginator.num_pages,
+            'total': page.paginator.count,
+            'has_previous': page.has_previous(),
+            'has_next': page.has_next(),
+        })
 
 
 class ProjectDocumentRevisionHistoryAPIView(View):
