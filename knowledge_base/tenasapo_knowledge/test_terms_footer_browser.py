@@ -554,8 +554,14 @@ frame.onload = () => {{
     assert(!pane.contains(checkbox) && !pane.contains(actions), 'controls outside body');
     assert(visible(checkbox) && visible(actions), 'consent controls always visible');
     assert(actions.getBoundingClientRect().bottom <= footer.getBoundingClientRect().top + 1, 'no footer overlap');
-    assert(styles(actions).justifyContent === 'flex-end', 'right aligned actions');
-    assert(styles(doc.querySelector('#terms-accept-form')).alignSelf === 'flex-end', 'right aligned checkbox');
+    // New Chromium serializes flex-end as flow-end. Check both equivalent
+    // computed values AND the actual edges so a layout regression still fails.
+    const endAligned = value => ['flex-end', 'flow-end'].includes(value);
+    assert(endAligned(styles(actions).justifyContent), 'right aligned actions');
+    const consentForm = doc.querySelector('#terms-accept-form');
+    assert(endAligned(styles(consentForm).alignSelf), 'right aligned checkbox');
+    assert(Math.abs(consentForm.getBoundingClientRect().right -
+        actions.getBoundingClientRect().right) < 1, 'checkbox at right edge');
     assert(Math.abs(actions.lastElementChild.getBoundingClientRect().right -
         actions.getBoundingClientRect().right) < 1, 'buttons at right edge');
    assert(checkbox.required && !checkbox.checked, 'consent remains explicit');
