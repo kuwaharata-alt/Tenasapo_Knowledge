@@ -107,7 +107,7 @@ from .models import (
     ViewHistory,
 )
 from .utils import can_view_view_history, resolve_saved_or_user_display_name, resolve_user_display_name
-from .posting_quotas import posting_targets, quota_progress, summary_filters
+from .posting_quotas import half_year_period, posting_targets, quota_progress, summary_filters
 from .category_genres import (
     CATEGORY_GENRES, OTHER_GENRE, category_genre_keys, category_matches_genre,
     genre_fields, genre_for_parent, group_parents_by_genre, normalize_genre_key,
@@ -3096,14 +3096,7 @@ class SummaryView(StaffRequiredMixin, TemplateView):
     @classmethod
     def half_year_posting_target(cls, target_month, today, members):
         """対象月の属する半期を、既存の分析対象・保存名ルールで集計。"""
-        if 4 <= target_month.month <= 10:
-            start = date(target_month.year, 4, 1)
-            end = date(target_month.year, 10, 31)
-            label = '上半期（4月〜10月）'
-        else:
-            year = target_month.year if target_month.month >= 11 else target_month.year - 1
-            start, end = date(year, 11, 1), date(year + 1, 3, 31)
-            label = '下半期（11月〜3月）'
+        start, end, label = half_year_period(target_month)
         counts = {}
         for model, key in ((KnowledgeArticle, 'faq'), (TipsArticle, 'tips')):
             articles = cls.posting_queryset(model).filter(
@@ -3166,6 +3159,11 @@ class SummaryView(StaffRequiredMixin, TemplateView):
         today = timezone.localdate()
         from_date, to_date = self.posting_period_dates(selected_period, today)
         current_month_start = today.replace(day=1)
+        # Display the actual ORM bounds, not the target month's calendar end.
+        context['summary_period_start'] = from_date
+        context['summary_period_end'] = to_date
+        context['summary_as_of'] = today
+        context['summary_current_month_start'] = current_month_start
 
         target_month = from_date if selected_period == 'previous' else current_month_start
         context['posting_targets'] = posting_targets(target_month, selected_period)
@@ -3199,30 +3197,20 @@ class SummaryView(StaffRequiredMixin, TemplateView):
             .annotate(good_count=Count('goods'))
         )
 
-        faq_qs = base_faq_qs
-        tips_qs = base_tips_qs
+        # Request-local cache: fiscal widgets must not inherit current/previous.
+        # Preserve the existing unbounded all-period scope, including future dates.
+        all_faq_articles = list(base_faq_qs.order_by('-created_at'))
+        all_tips_articles = list(base_tips_qs.order_by('-created_at'))
 
-        if from_date:
-            faq_qs = faq_qs.filter(created_at__date__gte=from_date)
-            tips_qs = tips_qs.filter(created_at__date__gte=from_date)
-        if to_date:
-            faq_qs = faq_qs.filter(created_at__date__lte=to_date)
-            tips_qs = tips_qs.filter(created_at__date__lte=to_date)
+        def in_dates(articles, start, end):
+            return [article for article in articles
+                    if (start is None or timezone.localtime(article.created_at).date() >= start)
+                    and (end is None or timezone.localtime(article.created_at).date() <= end)]
 
-        faq_articles = list(faq_qs.order_by('-created_at'))
-        tips_articles = list(tips_qs.order_by('-created_at'))
-        current_month_faq_articles = list(
-            base_faq_qs.filter(
-                created_at__date__gte=current_month_start,
-                created_at__date__lte=today,
-            ).order_by('-created_at')
-        )
-        current_month_tips_articles = list(
-            base_tips_qs.filter(
-                created_at__date__gte=current_month_start,
-                created_at__date__lte=today,
-            ).order_by('-created_at')
-        )
+        faq_articles = in_dates(all_faq_articles, from_date, to_date)
+        tips_articles = in_dates(all_tips_articles, from_date, to_date)
+        current_month_faq_articles = in_dates(all_faq_articles, current_month_start, today)
+        current_month_tips_articles = in_dates(all_tips_articles, current_month_start, today)
 
         include_hidden = self.request.GET.get('include_hidden') == '1'
         context['include_hidden'] = include_hidden
@@ -3233,6 +3221,7 @@ class SummaryView(StaffRequiredMixin, TemplateView):
         member_monthly_map = {}
         member_current_month_map = {}
         summary_monthly_map = {}
+        selected_post_dates = set()
 
         def ensure_member_month(name, month_key):
             monthly = member_monthly_map.setdefault(name, {})
@@ -3283,7 +3272,9 @@ class SummaryView(StaffRequiredMixin, TemplateView):
         for article, creator_name, member in self.counted_member_posts(
             faq_articles, member_map, 'faq_post_count'
         ):
-            month_key = article.created_at.strftime('%Y-%m')
+            post_date = timezone.localtime(article.created_at).date()
+            selected_post_dates.add(post_date)
+            month_key = post_date.strftime('%Y-%m')
             month_node = ensure_member_month(creator_name, month_key)
             summary_month = ensure_summary_month(month_key)
             if article.is_approved:
@@ -3305,7 +3296,9 @@ class SummaryView(StaffRequiredMixin, TemplateView):
         for tip, creator_name, member in self.counted_member_posts(
             tips_articles, member_map, 'tips_post_count'
         ):
-            month_key = tip.created_at.strftime('%Y-%m')
+            post_date = timezone.localtime(tip.created_at).date()
+            selected_post_dates.add(post_date)
+            month_key = post_date.strftime('%Y-%m')
             month_node = ensure_member_month(creator_name, month_key)
             summary_month = ensure_summary_month(month_key)
             if tip.is_approved:
@@ -3370,6 +3363,8 @@ class SummaryView(StaffRequiredMixin, TemplateView):
                 key=lambda item: self.member_sort_key(item, member_order_map)
             )
 
+        context['summary_data_start'] = min(selected_post_dates, default=None)
+        context['summary_data_end'] = max(selected_post_dates, default=None)
         context['selected_period'] = selected_period
         context['member_summaries'] = member_summaries
         summary_monthly_totals = list(summary_monthly_map.values())
@@ -3404,16 +3399,38 @@ class SummaryView(StaffRequiredMixin, TemplateView):
         context['chart_faq_post_counts'] = [item['faq_post_count'] for item in member_summaries]
         context['chart_tips_post_counts'] = [item['tips_post_count'] for item in member_summaries]
 
+        # Display-only fiscal counts. Keep monthly_totals for existing consumers.
+        # Reuse cached articles and the saved-name registry; no per-member SQL.
+        fiscal_members = {name: {} for name in member_map}
+        fiscal_totals = {}
+        for articles, kind in ((all_faq_articles, 'faq'), (all_tips_articles, 'tips')):
+            for article, name, _ in self.counted_member_posts(articles, member_map):
+                month = timezone.localtime(article.created_at).strftime('%Y-%m')
+                for monthly in (fiscal_members[name], fiscal_totals):
+                    node = monthly.setdefault(month, dict(
+                        month=month, post_count_total=0, approved_count_total=0,
+                        faq_post_count=0, tips_post_count=0,
+                        faq_approved_count=0, tips_approved_count=0,
+                    ))
+                    node['post_count_total'] += 1
+                    node[f'{kind}_post_count'] += 1
+                    if article.is_approved:
+                        node['approved_count_total'] += 1
+                        node[f'{kind}_approved_count'] += 1
+        context['summary_totals']['fiscal_monthly_totals'] = list(fiscal_totals.values())
+        for item in member_summaries:
+            item['fiscal_monthly_totals'] = list(fiscal_members[item['name']].values())
+
         # ── 社内タブ用（旧集計） ──────────────────────────────────────────────
         internal_faq_articles = list(
-            KnowledgeArticle.objects.select_related('created_by', 'approved_by')
+            KnowledgeArticle.objects.select_related('created_by__knowledge_profile', 'approved_by__knowledge_profile')
             .prefetch_related('images', 'attachments')
             .filter(visible_to_any_account_filter())
             .annotate(good_count=Count('goods'))
             .order_by('-good_count', '-published_at', '-created_at')
         )
         internal_tips_articles = list(
-            TipsArticle.objects.select_related('created_by', 'approved_by')
+            TipsArticle.objects.select_related('created_by__knowledge_profile', 'approved_by__knowledge_profile')
             .prefetch_related('images')
             .filter(visible_to_any_account_filter())
             .annotate(good_count=Count('goods'))

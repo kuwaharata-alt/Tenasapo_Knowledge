@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load summary_extras %}
 
 {% block title %}アナライズ | Tenasapo Knowledge{% endblock %}
 
@@ -47,17 +48,19 @@
     .summary-performance-table > tbody > tr > .summary-details-cell { padding: 1.25rem !important; --bs-table-bg: var(--bs-tertiary-bg, #f8f9fa); --bs-table-hover-bg: var(--bs-tertiary-bg, #f8f9fa); }
     .summary-details-title { display: flex; align-items: center; gap: .5rem; margin-bottom: 1rem; font-weight: 700; color: var(--tk-primary, #bd6a20); }
     .summary-posting-details { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; align-items: start; }
-    .summary-detail-stack { display: grid; gap: 1rem; min-width: 0; }
-    .summary-half-tabs { display: flex; gap: .4rem; overflow-x: auto; padding-bottom: .5rem; margin-bottom: .75rem; }
+    .summary-half-tabs { display: flex; flex-wrap: wrap; gap: .4rem; padding-bottom: .5rem; margin-bottom: .75rem; }
     .summary-half-tabs button { flex-shrink: 0; padding: .4rem .65rem; border: 1px solid var(--bs-border-color, #dee2e6); border-radius: .5rem; background: var(--bs-body-bg, white); color: var(--bs-body-color, #212529); }
     .summary-half-tabs button[aria-selected="true"] { background: var(--tk-primary, #bd6a20); border-color: var(--tk-primary, #bd6a20); color: white; }
     .summary-half-tabs button:focus-visible { outline: 2px solid var(--tk-primary, #bd6a20); outline-offset: 2px; }
     .summary-half-panel[hidden] { display: none !important; }
+    .summary-period-filters, .summary-month-filters { display: flex; flex-wrap: wrap; gap: .35rem; margin-bottom: .75rem; }
+    .summary-period-filters button, .summary-month-filters button { padding: .3rem .6rem; border: 1px solid var(--bs-border-color, #dee2e6); border-radius: .4rem; background: var(--bs-body-bg, white); color: var(--bs-body-color, #212529); }
+    .summary-period-filters button[aria-pressed="true"], .summary-month-filters button[aria-pressed="true"] { background: #334155; border-color: #334155; color: white; }
+    .summary-period-filters button:focus-visible, .summary-month-filters button:focus-visible { outline: 2px solid #334155; outline-offset: 2px; }
+    .summary-selection-label { overflow-wrap: anywhere; }
+    .summary-period-filters[hidden], .summary-month-filters[hidden], .summary-half-tabs[hidden], .summary-monthly-table [hidden] { display: none !important; }
     .summary-detail-panel { position: relative; min-width: 0; margin-bottom: 0; padding: 1rem; border: 1px solid var(--bs-border-color, #dee2e6); border-radius: .75rem; background: var(--bs-body-bg, white); }
     .summary-detail-panel > .table-responsive { overflow-x: auto; }
-    @media (min-width: 992px) {
-        .summary-posting-details { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); }
-    }
     .summary-detail-panel:last-child { margin-bottom: 0; }
     .summary-detail-heading { margin: 0 0 .75rem; padding-right: 2rem; font-size: 1rem; font-weight: 700; }
     .summary-detail-panel > summary { padding-right: 2rem; cursor: pointer; font-size: 1rem; font-weight: 600; }
@@ -155,6 +158,7 @@
 {% endblock %}
 
 {% block content %}
+<noscript><style>.summary-performance-table > tbody > tr.collapse { display: table-row !important; }</style></noscript>
 <div class="tab-content" id="summaryTabContent">
     <div class="tab-pane fade{% if not report_active %} show active{% endif %}" id="summary-pane" role="tabpanel" aria-labelledby="summary-tab">
         <section class="card shadow-sm mb-4 posting-target-card" aria-labelledby="posting-target-title">
@@ -201,7 +205,7 @@
                     <div class="posting-target-help-content small">
                         <h3 class="h6">投稿目標の見方</h3>
                         <p class="mb-2">月間・累積の投稿数はログイン中の本人のQ&amp;A・Tips合計です。表示は「投稿数 / 期間中に到達する必要がある件数 件」で、月間は月末まで、累積は2026年6月から対象月末までの目標を表示します。実績は当日までを集計します。</p>
-                        <p class="mb-2">累積目標は2026年6月から対象月までの合計です。半期目標は、対象月が属する上半期（4月〜10月）・下半期（11月〜3月）の投稿実績を「投稿件数 / 300 件」で表示します。実績は集計対象メンバーのQ&amp;A・Tipsの合計で、非表示ユーザーを含める設定にも従います。月別設定とは独立した目安で、グラフの赤線・メンバー別の達成判定には使用しません。</p>
+                        <p class="mb-2">累積目標は2026年6月から対象月までの合計です。半期目標は、対象月が属する上期（4月〜9月）・下期（10月〜翌3月）の投稿実績を「投稿件数 / 300 件」で表示します。実績は集計対象メンバーのQ&amp;A・Tipsの合計で、非表示ユーザーを含める設定にも従います。月別設定とは独立した目安で、グラフの赤線・メンバー別の達成判定には使用しません。</p>
                 {% if posting_target_chart.value != None %}
                     <p class="mb-2 text-danger">赤線：{{ posting_target_chart.label }}（Q&amp;A・Tips・＋αの合計）{{ posting_target_chart.value }} 件。{% if selected_period == 'all' %}2026年6月から対象月まで{% else %}対象月1か月分（当月も日割りなし）{% endif %}。</p>
                 {% else %}
@@ -269,7 +273,8 @@
                     <div class="border rounded-3 bg-body-tertiary p-3 mb-4 small" id="summary-period-scope">
                         <div class="d-flex flex-wrap align-items-center gap-2">
                             <span class="badge text-bg-light border">表示期間：{% if selected_period == 'current' %}当月{% elif selected_period == 'previous' %}前月{% else %}全期間{% endif %}</span>
-                            <span>{% if selected_period == 'all' %}全期間の投稿実績{% else %}{{ posting_targets.target_month|date:"Y/m/d" }}〜{{ posting_month_end|date:"Y/m/d" }}の投稿実績{% endif %}</span>
+                            <span>{% if selected_period == 'all' %}全期間（開始制限なし・終了制限なし）{% if summary_data_start %}／実データ：{{ summary_data_start|date:"Y/m/d" }}〜{{ summary_data_end|date:"Y/m/d" }}{% else %}／実データなし{% endif %}{% else %}{{ summary_period_start|date:"Y/m/d" }}〜{{ summary_period_end|date:"Y/m/d" }}の投稿実績{% endif %}</span>
+                            <span class="text-muted">集計基準日：{{ summary_as_of|date:"Y/m/d" }}</span>
                         </div>
                         <details class="mt-2" id="summary-counting-help">
                             <summary class="text-muted">集計項目の意味・目標判定について</summary>
@@ -281,7 +286,7 @@
                     </div>
 
                     <h2 class="h5 summary-section-title" id="summary-total-title"><i class="bi bi-clipboard-data" aria-hidden="true"></i>総件数サマリ</h2>
-                    <p class="small text-muted">目標達成は半期300件で判定します（{{ half_year_target.start|date:"Y/m/d" }}〜{{ half_year_target.end|date:"Y/m/d" }}）。投稿数の列は選択した表示期間の実績です。</p>
+                    <p class="small text-muted">目標達成は半期300件で判定します：{{ half_year_target.start|fiscal_half_period:half_year_target.end }}。投稿数の列は選択した表示期間の実績です。</p>
                     <div class="table-responsive mb-4">
                         <table class="table table-hover align-middle mb-0 small summary-performance-table" id="summary-total-table" aria-labelledby="summary-total-title" aria-describedby="summary-period-scope">
                             {% include 'tenasapo_knowledge/includes/summary_table_columns.html' %}

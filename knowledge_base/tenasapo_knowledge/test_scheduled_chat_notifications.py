@@ -505,9 +505,10 @@ class ScheduledBackendTests(TestCase):
                 self.assertEqual(timezone.get_current_timezone_name(), 'UTC')
                 self.assertCountEqual([call.kwargs for call in counts.call_args_list], [
                     dict(from_date=date(2026, 11, 1), to_date=date(2026, 11, 30), as_of=cutoff),
-                    dict(from_date=date(2026, 11, 1), to_date=date(2027, 3, 31), as_of=cutoff),
+                    dict(from_date=date(2026, 10, 1), to_date=date(2027, 3, 31), as_of=cutoff),
                 ])
-            self.assert_report_layout(message, schedule.target_month, expected, expected)
+            self.assert_report_layout(message, schedule.target_month, expected,
+                                      (expected[0] + 1, expected[1]))
             self.assertNotIn('境界メンバー', json.dumps(message, ensure_ascii=False))
 
     def test_report_uses_pdf_member_roster_and_saved_name_scope(self):
@@ -540,7 +541,8 @@ class ScheduledBackendTests(TestCase):
         for model, at in (
             (KnowledgeArticle, datetime(2026, 4, 1, tzinfo=JAPAN_TIMEZONE) - timedelta(microseconds=1)),
             (KnowledgeArticle, datetime(2026, 4, 1, tzinfo=JAPAN_TIMEZONE)),
-            (TipsArticle, datetime(2026, 11, 1, tzinfo=JAPAN_TIMEZONE) - timedelta(microseconds=1)),
+            (TipsArticle, datetime(2026, 10, 1, tzinfo=JAPAN_TIMEZONE) - timedelta(microseconds=1)),
+            (KnowledgeArticle, datetime(2026, 10, 1, tzinfo=JAPAN_TIMEZONE)),
             (KnowledgeArticle, datetime(2026, 11, 1, tzinfo=JAPAN_TIMEZONE)),
             (TipsArticle, NOW),
             (KnowledgeArticle, NOW + timedelta(microseconds=1)),
@@ -549,19 +551,44 @@ class ScheduledBackendTests(TestCase):
         ):
             self.article(model, at=at, created_by=user, created_by_name='')
         for month, cutoff, monthly, half in (
-            # October counts toward April's half even though it is a later month.
+            # September counts toward April's half; October starts the next half.
             (date(2026, 4, 1), NOW, (1, 0), (1, 1)),
-            (date(2026, 10, 1), NOW, (0, 1), (1, 1)),
-            (date(2026, 11, 1), NOW, (1, 1), (1, 1)),
+            (date(2026, 9, 1), NOW, (0, 1), (1, 1)),
+            (date(2026, 10, 1), NOW, (1, 0), (2, 1)),
+            (date(2026, 11, 1), NOW, (1, 1), (2, 1)),
             # A future target month is empty monthly, not empty for the whole half.
-            (date(2027, 1, 1), NOW, (0, 0), (1, 1)),
-            (date(2027, 3, 1), datetime(2027, 4, 2, tzinfo=JAPAN_TIMEZONE), (1, 0), (3, 1)),
+            (date(2027, 1, 1), NOW, (0, 0), (2, 1)),
+            (date(2027, 3, 1), datetime(2027, 4, 2, tzinfo=JAPAN_TIMEZONE), (1, 0), (4, 1)),
+            (date(2027, 4, 1), datetime(2027, 4, 2, tzinfo=JAPAN_TIMEZONE), (0, 1), (0, 1)),
         ):
             with self.subTest(month=month), timezone.override('UTC'):
                 schedule.target_month = month
                 schedule.report_notice_at = cutoff
                 message = build_report_message(schedule, cutoff + timedelta(days=1))
             self.assert_report_layout(message, month, monthly, half)
+
+    def test_report_october_start_and_leap_day_keep_earlier_timestamp_cutoff(self):
+        schedule = self.schedule(report_notice_at=NOW)
+        user = self.member('半期締切', 10)
+        for month, start, cutoff, monthly in (
+            (date(2026, 10, 1), datetime(2026, 10, 1, tzinfo=JAPAN_TIMEZONE),
+             datetime(2026, 10, 1, 12, tzinfo=JAPAN_TIMEZONE), (1, 1)),
+            (date(2028, 1, 1), datetime(2027, 10, 1, tzinfo=JAPAN_TIMEZONE),
+             datetime(2028, 2, 29, 12, tzinfo=JAPAN_TIMEZONE), (0, 0)),
+        ):
+            for model, at in (
+                (KnowledgeArticle, start - timedelta(microseconds=1)),
+                (KnowledgeArticle, start), (TipsArticle, cutoff),
+                (KnowledgeArticle, cutoff + timedelta(microseconds=1)),
+            ):
+                self.article(model, at=at, created_by=user, created_by_name='')
+            schedule.target_month = month
+            for notice, execution in ((cutoff, cutoff + timedelta(days=1)),
+                                      (cutoff + timedelta(days=1), cutoff)):
+                with self.subTest(month=month, notice=notice, execution=execution):
+                    schedule.report_notice_at = notice
+                    message = build_report_message(schedule, execution)
+                    self.assert_report_layout(message, month, monthly, (1, 1))
 
     def test_report_forty_five_member_posts_have_actual_totals_without_lists_or_truncation(self):
         schedule = self.schedule(report_notice_at=NOW)

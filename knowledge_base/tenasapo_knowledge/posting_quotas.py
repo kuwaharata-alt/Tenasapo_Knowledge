@@ -1,6 +1,18 @@
 """Summary-only targets. Unknown months never become a zero or partial target."""
 
+from datetime import date
+
+from .fiscal_periods import fiscal_half_label
 from .models import POSTING_QUOTA_START, PostingQuota
+
+
+def half_year_period(target_month: date) -> tuple[date, date, str]:
+    """対象日の半期（両端を含む）を返す。DB参照・実績の締切制御は行わない。"""
+    if 4 <= target_month.month <= 9:
+        return (date(target_month.year, 4, 1), date(target_month.year, 9, 30),
+                fiscal_half_label(target_month))
+    year = target_month.year if target_month.month >= 10 else target_month.year - 1
+    return date(year, 10, 1), date(year + 1, 3, 31), fiscal_half_label(target_month)
 
 
 def posting_targets(target_month, period):

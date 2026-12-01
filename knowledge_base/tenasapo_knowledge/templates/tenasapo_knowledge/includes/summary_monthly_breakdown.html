@@ -1,16 +1,33 @@
 {% load summary_extras %}
 <details class="summary-detail-panel" open id="monthly-breakdown-{{ detail_key }}">
-    <summary><i class="bi bi-calendar3 me-1" aria-hidden="true"></i>月別内訳（表示期間内）</summary>
-    {% include 'tenasapo_knowledge/includes/summary_detail_help.html' with kind='months' title='月別内訳（表示期間内）' explanation='1〜6月・7〜12月の半年タブで、必ず6か月分の枠を表示します。投稿数・承認数は選択した表示期間の実績です。当月・前月選択時は対象月以外の実績を含まず、空欄の月は0件で表示します。承認済み件数は各記事の現在の状態です。投稿目標の半期区分とは別です。' %}
-    {% with halves=months|calendar_half_years:posting_targets.target_month %}
-    <div class="summary-half-tabs" role="tablist" aria-label="月別内訳の半年選択">
-        {% for half in halves %}
-            <button type="button" role="tab" id="half-tab-{{ detail_key }}-{{ half.key }}" aria-controls="half-panel-{{ detail_key }}-{{ half.key }}" aria-selected="{% if forloop.first %}true{% else %}false{% endif %}" tabindex="{% if forloop.first %}0{% else %}-1{% endif %}">{{ half.label }}</button>
+    <summary><i class="bi bi-calendar3 me-1" aria-hidden="true"></i>期別・月別内訳</summary>
+    {% include 'tenasapo_knowledge/includes/summary_detail_help.html' with kind='months' title='期別・月別内訳' explanation='上部の全期間・当月・前月フィルターとは独立した全期間の投稿データです。年間は4月〜翌3月の12か月、上半期は4〜9月、下半期は10月〜翌3月、月選択は該当月の月初〜月末を表示します。当月は実際の当月を含む期へ移動します。初期表示は45期の年間です。2026年4月〜2027年3月が45期です。投稿日の属する月で集計し、承認済み件数はその記事の現在の状態です。承認日時の集計ではありません。全期間と同じく未来日付の登録データも含み、半期進捗の本日までという締切とは異なります。下段の選択は上段の半期目標・ランキング・PDF・通知に影響しません。' %}
+    <p class="small text-muted">上部の表示期間フィルターとは独立／全期間の登録データ（未来日付を含む）</p>
+    <noscript><p class="small text-muted">JavaScriptが無効のため、各期の年間・全12か月を表示しています。月の選択にはJavaScriptが必要です。</p></noscript>
+    {% with years=months|fiscal_years:summary_as_of %}
+    <div class="summary-half-tabs" role="tablist" aria-label="月別内訳の期選択" hidden>
+        {% for year in years %}
+            <button type="button" role="tab" id="fiscal-tab-{{ detail_key }}-{{ year.key }}" title="{{ year.label }}：{{ year.start|date:'Y/n/j' }}～{{ year.end|date:'Y/n/j' }}" aria-controls="fiscal-panel-{{ detail_key }}-{{ year.key }}" aria-selected="{% if year.active %}true{% else %}false{% endif %}" tabindex="{% if year.active %}0{% else %}-1{% endif %}"><span class="summary-fiscal-label">{{ year.label }}</span></button>
         {% endfor %}
     </div>
-    {% for half in halves %}
-    <div class="summary-half-panel table-responsive" role="tabpanel" id="half-panel-{{ detail_key }}-{{ half.key }}" aria-labelledby="half-tab-{{ detail_key }}-{{ half.key }}" tabindex="0" {% if not forloop.first %}hidden{% endif %}>
-        <table class="table align-middle mb-0 summary-detail-table summary-monthly-table" aria-label="月別の投稿実績と承認済み件数">
+    {% for year in years %}
+    <div class="summary-half-panel" role="tabpanel" id="fiscal-panel-{{ detail_key }}-{{ year.key }}" aria-labelledby="fiscal-tab-{{ detail_key }}-{{ year.key }}" tabindex="0" data-default-month="{{ year.default_month }}" data-fiscal-label="{{ year.label }}">
+        <div class="summary-period-filters" role="group" aria-label="{{ year.label }}の年間・半期選択" hidden>
+            {% for period in year.periods %}
+            <button type="button" title="{{ year.label }} {{ period.label }}：{{ period.start|date:'Y/n/j' }}～{{ period.end|date:'Y/n/j' }}" data-period="{{ period.key }}" data-period-label="選択期間：{{ year.label }} {{ period.label }}（{{ period.start|date:'Y/n/j' }}～{{ period.end|date:'Y/n/j' }}）" aria-pressed="{% if period.key == 'all' %}true{% else %}false{% endif %}" aria-controls="fiscal-table-{{ detail_key }}-{{ year.key }}">{{ period.label }}</button>
+            {% endfor %}
+        </div>
+        <div class="summary-month-filters" role="group" aria-label="{{ year.label }}の月選択（複数選択可）" hidden>
+            <button type="button" title="当月：{{ summary_as_of|date:'Y/n' }}/1～{{ summary_as_of|date:'Y/n/t' }}" data-current-month="{{ year.current_month }}" data-current-panel="fiscal-panel-{{ detail_key }}-{{ year.current_year }}" aria-pressed="false" aria-controls="fiscal-panel-{{ detail_key }}-{{ year.current_year }}">当月</button>
+            {% for month_item in year.months %}
+            <button type="button" title="{{ month_item.start|date:'Y/n/j' }}～{{ month_item.end|date:'Y/n/j' }}" data-month="{{ month_item.month }}" aria-pressed="true" aria-controls="fiscal-table-{{ detail_key }}-{{ year.key }}">{{ month_item.month_label }}</button>
+            {% endfor %}
+        </div>
+        <p class="summary-month-hint small text-muted" hidden>月は複数選択できます。選択中の月を押すと解除します。期を切り替えると年間に戻ります。</p>
+        <p class="summary-fiscal-range small text-muted mb-2">{{ year.label }}の期間：{{ year.start|date:"Y/n/j" }}～{{ year.end|date:"Y/n/j" }}</p>
+        <p class="summary-selection-label small fw-bold" aria-live="polite" data-annual-label="選択期間：{{ year.label }} 年間（{{ year.start|date:'Y/n/j' }}～{{ year.end|date:'Y/n/j' }}）">選択期間：{{ year.label }} 年間（{{ year.start|date:'Y/n/j' }}～{{ year.end|date:'Y/n/j' }}）</p>
+        <div class="table-responsive">
+        <table id="fiscal-table-{{ detail_key }}-{{ year.key }}" class="table align-middle mb-0 summary-detail-table summary-monthly-table" aria-label="{{ year.label }}の投稿実績と承認済み件数">
             <colgroup>
                 <col style="width: 22%;">
                 <col style="width: 30%;">
@@ -27,8 +44,8 @@
                     <th scope="col" class="text-end">Tips</th>
                 </tr>
             </thead>
-            <tbody>
-                {% for month_item in half.months %}
+                {% for month_item in year.months %}
+                <tbody data-month="{{ month_item.month }}" data-half="{% if forloop.counter <= 6 %}first{% else %}second{% endif %}" data-month-label="{{ month_item.month_label }}" data-start="{{ month_item.start|date:'Y/n/j' }}" data-end="{{ month_item.end|date:'Y/n/j' }}" data-period-label="選択期間：{{ year.label }} {{ month_item.month_label }}（{{ month_item.start|date:'Y/n/j' }}～{{ month_item.end|date:'Y/n/j' }}）">
                     <tr class="summary-month-start">
                         <th scope="rowgroup" rowspan="2" class="text-nowrap summary-month-label">{{ month_item.month }}</th>
                         <th scope="row" class="text-nowrap">投稿数</th>
@@ -42,9 +59,14 @@
                         <td class="text-end">{{ month_item.faq_approved_count }}</td>
                         <td class="text-end">{{ month_item.tips_approved_count }}</td>
                     </tr>
+                </tbody>
                 {% endfor %}
-            </tbody>
+            <tfoot class="summary-detail-total">
+                <tr><th scope="rowgroup" rowspan="2" data-total-label>年間合計</th><th scope="row">投稿数</th><td class="text-end">{{ year.totals.post_count_total }}</td><td class="text-end">{{ year.totals.faq_post_count }}</td><td class="text-end">{{ year.totals.tips_post_count }}</td></tr>
+                <tr><th scope="row">承認済み件数</th><td class="text-end">{{ year.totals.approved_count_total }}</td><td class="text-end">{{ year.totals.faq_approved_count }}</td><td class="text-end">{{ year.totals.tips_approved_count }}</td></tr>
+            </tfoot>
         </table>
+        </div>
     </div>
     {% endfor %}
     {% endwith %}
@@ -52,12 +74,90 @@
         (() => {
             const root = document.getElementById('monthly-breakdown-{{ detail_key }}');
             const tabs = Array.from(root.querySelectorAll('[role="tab"]'));
+            const panels = Array.from(root.querySelectorAll('.summary-half-panel'));
+            const selections = new Map();
+            const periodBodies = (bodies, period) => bodies.filter(body => period === 'all' || body.dataset.half === period);
+            const selectMonths = (panel, months) => {
+                const bodies = Array.from(panel.querySelectorAll('tbody[data-month]'));
+                const selected = bodies.filter(body => months.has(body.dataset.month));
+                const selection = new Set(selected.map(body => body.dataset.month));
+                selections.set(panel, selection);
+                bodies.forEach(body => { body.hidden = !selection.has(body.dataset.month); });
+                panel.querySelectorAll('button[data-month]').forEach(button => {
+                    button.setAttribute('aria-pressed', String(selection.has(button.dataset.month)));
+                });
+                let period = null;
+                panel.querySelectorAll('button[data-period]').forEach(button => {
+                    const expected = periodBodies(bodies, button.dataset.period);
+                    const matches = selection.size === expected.length && expected.every(body => selection.has(body.dataset.month));
+                    button.setAttribute('aria-pressed', String(matches));
+                    if (matches) period = button;
+                });
+                const current = panel.querySelector('[data-current-month]');
+                current.setAttribute('aria-pressed', String(panel.id === current.dataset.currentPanel &&
+                    selection.size === 1 && selection.has(current.dataset.currentMonth)));
+                const label = panel.querySelector('.summary-selection-label');
+                if (!selected.length) label.textContent = `選択期間：${panel.dataset.fiscalLabel} 月が選択されていません（0件）`;
+                else if (period) label.textContent = period.dataset.periodLabel;
+                else if (selected.length === 1) label.textContent = selected[0].dataset.periodLabel;
+                else label.textContent = `選択期間：${panel.dataset.fiscalLabel} ` + selected.map(body =>
+                    `${body.dataset.monthLabel}（${body.dataset.start}～${body.dataset.end}）`).join('・');
+                panel.querySelector('[data-total-label]').textContent = period ? period.textContent + '合計' : '選択月合計';
+                const values = Array(6).fill(0);
+                selected.forEach(body => body.querySelectorAll('td').forEach((cell, index) => {
+                    values[index] += Number(cell.textContent.trim().replace(/,/g, ''));
+                }));
+                panel.querySelectorAll('tfoot td').forEach((cell, index) => { cell.textContent = values[index]; });
+            };
+            const selectPeriod = (panel, period) => {
+                const bodies = Array.from(panel.querySelectorAll('tbody[data-month]'));
+                selectMonths(panel, new Set(periodBodies(bodies, period).map(body => body.dataset.month)));
+            };
+            panels.forEach(panel => {
+                panel.querySelectorAll('.summary-period-filters, .summary-month-filters').forEach(group => {
+                    const buttons = Array.from(group.querySelectorAll('button'));
+                    buttons.forEach((button, index) => {
+                        button.addEventListener('click', () => {
+                            if (button.dataset.period) {
+                                selectPeriod(panel, button.dataset.period);
+                            } else if (button.dataset.month) {
+                                const selection = new Set(selections.get(panel));
+                                if (selection.has(button.dataset.month)) selection.delete(button.dataset.month);
+                                else selection.add(button.dataset.month);
+                                selectMonths(panel, selection);
+                            } else {
+                                const target = panels.find(item => item.id === button.dataset.currentPanel);
+                                if (!target) return;
+                                activate(tabs.find(tab => tab.getAttribute('aria-controls') === target.id));
+                                selectMonths(target, new Set([button.dataset.currentMonth]));
+                                target.querySelector('[data-current-month]').focus();
+                            }
+                        });
+                        button.addEventListener('keydown', event => {
+                            let next;
+                            if (event.key === 'ArrowRight') next = (index + 1) % buttons.length;
+                            else if (event.key === 'ArrowLeft') next = (index + buttons.length - 1) % buttons.length;
+                            else if (event.key === 'Home') next = 0;
+                            else if (event.key === 'End') next = buttons.length - 1;
+                            else return;
+                            // Focus navigation must not toggle months or change the fiscal year.
+                            event.preventDefault();
+                            buttons[next].focus();
+                        });
+                    });
+                    group.hidden = false;
+                });
+                panel.querySelector('.summary-month-hint').hidden = false;
+                selectPeriod(panel, panel.dataset.defaultMonth);
+            });
             const activate = tab => {
                 tabs.forEach(button => {
                     const selected = button === tab;
                     button.setAttribute('aria-selected', String(selected));
                     button.tabIndex = selected ? 0 : -1;
-                    document.getElementById(button.getAttribute('aria-controls')).hidden = !selected;
+                    const panel = document.getElementById(button.getAttribute('aria-controls'));
+                    panel.hidden = !selected;
+                    if (selected) selectPeriod(panel, 'all');
                 });
             };
             tabs.forEach((tab, index) => {
@@ -74,6 +174,8 @@
                     tabs[next].focus();
                 });
             });
+            activate(tabs.find(tab => tab.getAttribute('aria-selected') === 'true'));
+            root.querySelector('[role="tablist"]').hidden = false;
         })();
     </script>
 </details>

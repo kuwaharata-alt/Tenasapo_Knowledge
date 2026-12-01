@@ -31,9 +31,33 @@ class SummaryPostingReportTests(TestCase):
         self.assertEqual(context['selected_period'], 'previous')
         self.assertEqual(context['posting_targets']['target_month'], date(2026, 10, 1))
         self.assertEqual(context['report_month'], '2026-11')
-        self.assertEqual(context['report_half_year_target']['start'], date(2026, 11, 1))
+        self.assertEqual(context['report_half_year_target']['start'], date(2026, 10, 1))
+        self.assertEqual(context['report_half_year_target']['end'], date(2027, 3, 31))
+        self.assertEqual(context['report_half_year_target']['label'], '45期下期')
         self.assertContains(self.response(), 'id="btnPostingReportPdf"')
         self.assertNotContains(self.response(), 'id="btnPdfReport"')
+
+    def test_report_half_year_uses_selected_month_and_screen_today_cutoff(self):
+        user = get_user_model().objects.create_user('half-year-report-member')
+        group, _ = Group.objects.get_or_create(name=CONTRIBUTOR_GROUP_NAME)
+        user.groups.add(group)
+        UserProfile.objects.create(user=user, display_name='半期レポート', uid='009999')
+        for at in ('2026-09-30T23:59:59+09:00', '2026-10-01T00:00:00+09:00',
+                   '2026-11-13T23:59:59+09:00', '2026-11-14T00:00:00+09:00'):
+            article = KnowledgeArticle.objects.create(
+                title='半期レポート境界', body='本文', created_by=user, visible_to_customer=True)
+            KnowledgeArticle.objects.filter(pk=article.pk).update(created_at=at)
+        for month, start, end, actual in (
+            ('2026-09', date(2026, 4, 1), date(2026, 9, 30), 1),
+            ('2026-10', date(2026, 10, 1), date(2027, 3, 31), 2),
+            ('2027-01', date(2026, 10, 1), date(2027, 3, 31), 2),
+        ):
+            with self.subTest(month=month):
+                context = self.response({'report_month': month, 'period': 'previous'}).context_data
+                half = context['report_half_year_target']
+                self.assertEqual((half['start'], half['end'], half['actual']), (start, end, actual))
+                self.assertEqual(half['target'], 300)
+                self.assertTrue(build_posting_report_pdf(context).startswith(b'%PDF-'))
 
     def test_report_context_supplies_real_attachment_fields_and_reference_links(self):
         from .models import ArticleAttachment, KnowledgeArticleImageAttachment, TipsImageAttachment
@@ -110,6 +134,7 @@ class SummaryPostingReportTests(TestCase):
             self.assertTrue(build_posting_report_pdf(context).startswith(b'%PDF-'))
         self.assertEqual(len(captured_tables[0]), 2)  # Header + half-year goal only.
         self.assertIn('半期目標（全メンバー）', paragraphs)
+        self.assertIn('45期下期（2026/10/1～2027/3/31）', paragraphs)
         self.assertNotIn('累積目標（1人あたり・本人実績）', paragraphs)
         self.assertNotIn('月間目標（1人あたり・本人実績）', paragraphs)
         self.assertIn('&lt;全員 &amp; ゼロ&gt;', paragraphs)

@@ -32,14 +32,25 @@ class SummaryTargetChartBrowserTests(SimpleTestCase):
             'post_count_total': 12345, 'approved_count_total': 123,
             'faq_post_count': 12300, 'faq_approved_count': 120,
             'tips_post_count': 45, 'tips_approved_count': 3,
-            'monthly_totals': [{'month': '2026-05', 'post_count_total': 1},
+            'fiscal_monthly_totals': [{'month': '2026-03', 'post_count_total': 44},
+                               {'month': '2027-04', 'post_count_total': 46},
+                               {'month': '2028-04', 'post_count_total': 47},
+                               {'month': '2027-03', 'post_count_total': 145},
+                               {'month': '2026-05', 'post_count_total': 1},
                                {'month': '2026-11', 'post_count_total': 12345,
                                 'approved_count_total': 123}],
         }
-        markup = Template(source).render(Context({
+        markup = Template('{% load summary_extras %}' + source).render(Context({
             'member_summaries': [] if empty else [{'name': unsafe, **stats}],
             'summary_totals': stats,
+            'selected_period': 'all',
+            'summary_as_of': date(2026, 11, 12),
+            'summary_current_month_start': date(2026, 11, 1),
+            'summary_data_start': date(2026, 3, 5),
+            'summary_data_end': date(2028, 4, 5),
             'posting_targets': {'target_month': date(2026, 11, 1)},
+            'half_year_target': {'start': date(2026, 10, 1), 'end': date(2027, 3, 31),
+                                 'actual': 3, 'target': 300, 'progress_percent': 1},
             'chart_labels': [] if empty else [unsafe],
             'chart_faq_post_counts': [] if empty else [actual],
             'chart_tips_post_counts': [] if empty else [0],
@@ -80,6 +91,7 @@ window.addEventListener('load', () => setTimeout(() => {
     assert(helpToggle.getAttribute('aria-expanded') === 'false', 'collapsed state updated');
     assert(helpToggle.parentElement.contains(document.getElementById('posting-target-title')), 'info button is next to heading');
     const card = document.querySelector('.posting-target-card');
+    assert(card.textContent.includes('45期下期（2026/10/1～2027/3/31）'), 'fiscal half-year period uses shared unpadded date label');
     document.querySelectorAll('h2').forEach(heading => {
      assert(heading.classList.contains('summary-section-title'), 'all section headings use the shared style');
      assert(heading.querySelector('i.bi[aria-hidden="true"]'), 'all section headings have decorative icons');
@@ -127,51 +139,92 @@ window.addEventListener('load', () => setTimeout(() => {
     quota.querySelector('[popovertargetaction="hide"]').click();
     assert(!quota.matches(':popover-open'), 'close button hides quota popup');
     const detailRows = [document.getElementById('summaryMonthly'), document.getElementById('memberMonthly1')];
+    const scope = document.getElementById('summary-period-scope').textContent;
+    assert(scope.includes('全期間（開始制限なし・終了制限なし）') && scope.includes('実データ：2026/03/05〜2028/04/05') && scope.includes('集計基準日：2026/11/12'), 'all-period scope explicitly states unbounded dates, real data range and reference date');
     detailRows.forEach(detailRow => {
+     const outerToggle = document.querySelector(`[aria-controls="${detailRow.id}"]`);
+     assert(detailRow.classList.contains('collapse') && !detailRow.classList.contains('show') && outerToggle.getAttribute('aria-expanded') === 'false', 'outer details remain collapsed with matching ARIA');
+    assert(!detailRow.textContent.includes('当月実績（表示期間とは別）') && !detailRow.textContent.includes('表示期間の投稿・承認状況'), 'duplicate panels are removed');
      // Bootstrap is not loaded in this isolated fixture: expose its collapse target for layout checks.
      detailRow.classList.remove('collapse');
-     detailRow.querySelectorAll('details').forEach(detail => {detail.open = true;});
     const tables = Array.from(detailRow.querySelectorAll('table')).filter(table => !table.closest('[hidden]'));
-     assert(tables.length === 3, 'selected period, current month and monthly breakdown tables');
+        assert(tables.length === 1, 'one full-width monthly table');
      tables.forEach(table => {
       assert(getComputedStyle(table).tableLayout === 'fixed', 'detail tables use stable column widths');
       assert(table.getBoundingClientRect().width > 0, 'opened detail table has visible width');
      });
-     const columns = tables.slice(0, 2).map(table => Array.from(table.querySelectorAll('thead th')));
-     columns[0].forEach((cell, index) => {
-      assert(Math.abs(cell.getBoundingClientRect().width - columns[1][index].getBoundingClientRect().width) < 1, 'approval and current-month columns align');
-     });
     const panels = Array.from(detailRow.querySelector('.summary-posting-details').children);
-    assert(panels.length === 2 && panels[0].querySelectorAll('.summary-detail-panel').length === 2, 'posting and current-month panels are stacked on the left');
-    const wide = window.innerWidth >= 992;
-    panels.forEach((panel, index) => {
-     const rect = panel.getBoundingClientRect();
-     const first = panels[0].getBoundingClientRect();
-     if (wide) {
-        assert(Math.abs(rect.top - first.top) < 1, 'monthly breakdown sits beside left stack');
-        if (index) assert(rect.width > first.width, 'monthly breakdown receives more width');
-      if (index) assert(rect.left > panels[index - 1].getBoundingClientRect().right, 'horizontal panels do not overlap');
-     } else {
-      assert(Math.abs(rect.left - first.left) < 1, 'narrow screen stacks detail panels');
+        assert(panels.length === 1 && Math.abs(panels[0].getBoundingClientRect().width - panels[0].parentElement.getBoundingClientRect().width) < 1, 'monthly breakdown uses the full available width');
+        assert(tables[0].querySelector('th[rowspan="2"]'), 'monthly paired rows preserve month grouping');
+        assert(tables[0].querySelectorAll('thead th').length === 5, 'monthly breakdown only displays posting and approval counts');
+    const fiscalTabs = Array.from(detailRow.querySelectorAll('[role="tab"]'));
+    const fiscalLabel = tab => tab.querySelector('.summary-fiscal-label').textContent;
+    assert(fiscalTabs.map(fiscalLabel).join() === '47期,46期,45期,44期', 'only existing fiscal years have tabs');
+    assert(fiscalLabel(fiscalTabs.find(tab => tab.getAttribute('aria-selected') === 'true')) === '45期', 'selected target period is active, not latest future data');
+    assert(detailRow.querySelector('[role="tablist"]').getAttribute('aria-label') === '月別内訳の期選択', 'tablist has fiscal accessible name');
+    const initial = detailRow.querySelector('.summary-half-panel:not([hidden])');
+    const visibleMonths = panel => Array.from(panel.querySelectorAll('tbody:not([hidden])'), body => body.dataset.month);
+    assert(visibleMonths(initial).length === 12, 'initial selection is fixed period 45 annual');
+    assert(initial.querySelector('.summary-selection-label').textContent === '選択期間：45期 年間（2026/4/1～2027/3/31）', 'annual cutoff label is concrete');
+    assert(initial.querySelector('[data-total-label]').textContent === '年間合計' && initial.querySelector('tfoot td').textContent === '12491', 'initial annual total');
+    fiscalTabs.forEach(tab => {
+     tab.click();
+     assert(tab.getAttribute('aria-selected') === 'true' && tab.tabIndex === 0, 'fiscal tab becomes selected and tabbable');
+     const panel = document.getElementById(tab.getAttribute('aria-controls'));
+     assert(!panel.hidden && panel.getAttribute('aria-labelledby') === tab.id, 'selected fiscal panel is visible and labelled');
+    const months = Array.from(panel.querySelectorAll('tbody[data-month] th[rowspan="2"]'), cell => cell.textContent);
+     const startYear = Number(panel.id.split('-').pop());
+    assert(tab.textContent.trim() === fiscalLabel(tab) && /^\d+期$/.test(tab.textContent.trim()), 'orange fiscal tabs contain only short period labels');
+    const range = panel.querySelector('.summary-fiscal-range');
+    assert(range.textContent === `${fiscalLabel(tab)}の期間：${startYear}/4/1～${startYear + 1}/3/31`, 'selected panel displays its own exact fiscal range');
+    assert(range.getBoundingClientRect().height > 0 && getComputedStyle(range).visibility === 'visible', 'fiscal range is visible after switching tabs');
+     const expected = Array.from({length: 12}, (_, index) => `${startYear + (index >= 9 ? 1 : 0)}-${String((index + 3) % 12 + 1).padStart(2, '0')}`);
+    assert(months.join() === expected.join(), 'each fiscal year has exactly April through next March: ' + JSON.stringify({months, expected, panel:panel.id}));
+    assert(visibleMonths(panel).length === 12, 'all fiscal tabs reset to annual');
+    const annual = panel.querySelector('[data-period="all"]');
+    const filters = Array.from(panel.querySelectorAll('.summary-month-filters button'));
+    assert(filters.map(button => button.textContent).join() === '当月,4月,5月,6月,7月,8月,9月,10月,11月,12月,1月,2月,3月', 'all month controls in fiscal order');
+    const checkTotals = () => {
+     const sums = Array(6).fill(0);
+     panel.querySelectorAll('tbody:not([hidden])').forEach(body => body.querySelectorAll('td').forEach((cell, index) => sums[index] += Number(cell.textContent)));
+     assert(Array.from(panel.querySelectorAll('tfoot td'), cell => Number(cell.textContent)).join() === sums.join(), 'all six total cells follow selected set');
+    };
+    annual.click();
+    assert(panel.querySelectorAll('button[data-month][aria-pressed="true"]').length === 12, 'annual preselects twelve month toggles');
+    checkTotals();
+    filters.slice(1).forEach((button, index) => {
+     button.click();
+     assert(button.getAttribute('aria-pressed') === 'false', 'click removes preselected month independently');
+     assert(visibleMonths(panel).join() === expected.slice(index + 1).join(), 'remaining month set is exact');
+     checkTotals();
+    });
+    assert(panel.querySelector('.summary-selection-label').textContent.includes('月が選択されていません（0件）'), 'zero selection explicit in full summary');
+    filters[1].click();
+    filters[3].click();
+    assert(visibleMonths(panel).join() === [expected[0], expected[2]].join(), 'full summary supports nonconsecutive months');
+    assert(panel.querySelector('.summary-selection-label').textContent.includes(`4月（${startYear}/4/1～${startYear}/4/30）・6月（${startYear}/6/1～${startYear}/6/30）`), 'full summary enumerates selected ranges');
+    checkTotals();
+    const beforeFocus = visibleMonths(panel).join();
+    filters[1].focus();
+    for (const [key, index] of [['ArrowRight', 2], ['End', 12], ['ArrowLeft', 11]]) {
+     document.activeElement.dispatchEvent(new KeyboardEvent('keydown', {key, bubbles:true}));
+     assert(document.activeElement === filters[index] && visibleMonths(panel).join() === beforeFocus, 'month keyboard moves focus without altering selection: ' + key);
+    }
+     assert(detailRow.querySelectorAll('[role="tabpanel"]:not([hidden])').length === 1, 'only one fiscal year is visible');
+     assert(fiscalTabs.filter(button => button.tabIndex === 0).length === 1, 'roving tab index has one tab stop');
+    if (fiscalLabel(tab) === '45期') {
+        assert(panel.querySelectorAll('tr.summary-month-start')[11].querySelector('td').textContent === '145', 'next March count belongs to period 45');
      }
     });
-     assert(tables[2].querySelector('th[rowspan="2"]'), 'monthly paired rows preserve month grouping');
-    assert(tables[2].querySelectorAll('thead th').length === 5, 'monthly breakdown only displays posting and approval counts');
-    const halfTabs = Array.from(detailRow.querySelectorAll('[role="tab"]'));
-    assert(halfTabs.length >= 2, 'historical halves have separate tabs');
-    halfTabs.forEach(tab => {
-     tab.click();
-     assert(tab.getAttribute('aria-selected') === 'true', 'half-year tab becomes selected');
-     const panel = document.getElementById(tab.getAttribute('aria-controls'));
-     assert(!panel.hidden, 'selected half-year panel is visible');
-     assert(panel.querySelectorAll('tbody th[rowspan="2"]').length === 6, 'every half-year has six month slots');
-     assert(detailRow.querySelectorAll('.summary-half-panel:not([hidden])').length === 1, 'only one half is visible');
-    });
-    halfTabs[0].click();
-    halfTabs[0].dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowRight', bubbles: true}));
-    assert(halfTabs[1].getAttribute('aria-selected') === 'true', 'arrow key switches half-year tabs');
+    fiscalTabs[0].click();
+    for (const [key, index] of [['ArrowRight', 1], ['End', 3], ['ArrowRight', 0], ['ArrowLeft', 3], ['Home', 0]]) {
+     detailRow.querySelector('[role="tab"][aria-selected="true"]').dispatchEvent(new KeyboardEvent('keydown', {key, bubbles: true}));
+     assert(fiscalTabs[index].getAttribute('aria-selected') === 'true' && document.activeElement === fiscalTabs[index], 'keyboard navigation updates selection and focus: ' + key);
+    const selectedPanel = document.getElementById(fiscalTabs[index].getAttribute('aria-controls'));
+    assert(!selectedPanel.hidden && selectedPanel.querySelector('.summary-fiscal-range').textContent.startsWith(fiscalLabel(fiscalTabs[index]) + 'の期間：'), 'keyboard switching also displays the selected fiscal range');
+    }
     const infoButtons = detailRow.querySelectorAll('.summary-detail-info');
-    assert(infoButtons.length === 3, 'each detail panel has an information button');
+    assert(infoButtons.length === 1, 'one shared explanation replaces duplicate panels');
     infoButtons.forEach(button => {
      const help = document.getElementById(button.getAttribute('popovertarget'));
      assert(!help.matches(':popover-open'), 'detail comments are hidden initially');
@@ -182,6 +235,13 @@ window.addEventListener('load', () => setTimeout(() => {
      help.querySelector('[popovertargetaction="hide"]').click();
      assert(!help.matches(':popover-open'), 'detail explanation can be closed');
     });
+    const totalWidget = document.getElementById('monthly-breakdown-total');
+    const memberWidget = document.getElementById('monthly-breakdown-1');
+    const memberBefore = memberWidget.querySelector('[role="tab"][aria-selected="true"]').id;
+    totalWidget.querySelectorAll('[role="tab"]')[1].click();
+    totalWidget.querySelector('.summary-half-panel:not([hidden]) [data-month="2027-04"]').click();
+    assert(memberWidget.querySelector('[role="tab"][aria-selected="true"]').id === memberBefore, 'total and member fiscal state are independent');
+    assert(card.textContent.includes('下段の期・月選択とは独立') && card.textContent.includes('300'), 'half-year remains fixed at 300');
     });
     totalColumns.forEach((cell, index) => {
      assert(Math.abs(cell.getBoundingClientRect().width - memberColumns[index].getBoundingClientRect().width) < 1, 'expanded details preserve main column alignment');
@@ -252,7 +312,7 @@ window.addEventListener('load', () => setTimeout(() => {
      assert(chart.updates === 4 && instances.length === 1, 'legend reuses existing chart');
     }
     document.getElementById('result').textContent = 'PASS';
- } catch (error) {document.getElementById('result').textContent = 'FAIL: ' + error.message;}
+ } catch (error) {document.getElementById('result').textContent = 'FAIL: ' + error.stack;}
 }, 0));
 </script>'''
         with tempfile.TemporaryDirectory(prefix='nexus-summary-target-') as directory:

@@ -81,7 +81,8 @@ class ScheduledReportPDFTests(TestCase):
         self.assertEqual(context['report_monthly_target'], dict(faq=2, tips=1, alpha=3, total=6))
         half = context['report_half_year_target']
         self.assertEqual((half['start'], half['end'], half['actual']),
-                         (date(2026, 4, 1), date(2026, 10, 31), 1))
+                         (date(2026, 10, 1), date(2027, 3, 31), 2))
+        self.assertEqual(half['label'], '45期下期')
 
     def test_jst_month_boundaries_and_notice_cutoff_override_ambient_timezone(self):
         user = self.member('境界', 10)
@@ -100,7 +101,7 @@ class ScheduledReportPDFTests(TestCase):
             self.assertEqual(timezone.get_current_timezone_name(), 'UTC')
         self.assertEqual([row['id'] for row in context['report_articles']], expected[::-1])
         self.assertEqual(context['report_member_totals']['post_count_total'], 2)
-        self.assertEqual(context['report_half_year_target']['actual'], 2)
+        self.assertEqual(context['report_half_year_target']['actual'], 3)
         self.assertEqual(context['report_articles'][-1]['created_at'].day, 1)
         self.assertEqual(context['report_articles'][-1]['created_at'].utcoffset(), timedelta(hours=9))
 
@@ -115,7 +116,7 @@ class ScheduledReportPDFTests(TestCase):
         self.assertEqual(counts.call_args_list[0].kwargs,
                          dict(from_date=date(2026, 11, 1), to_date=date(2026, 11, 30), as_of=NOW))
         self.assertEqual(counts.call_args_list[1].kwargs,
-                         dict(from_date=date(2026, 11, 1), to_date=date(2027, 3, 31), as_of=NOW))
+                         dict(from_date=date(2026, 10, 1), to_date=date(2027, 3, 31), as_of=NOW))
 
     def test_member_saved_names_zero_hidden_admin_nonmember_and_visibility_rules(self):
         user = self.member('投稿者', 20)
@@ -151,24 +152,60 @@ class ScheduledReportPDFTests(TestCase):
 
     def test_half_year_boundaries_match_screen_including_january_and_cutoff(self):
         user = self.member('半期', 10)
+        march_end = datetime(2027, 3, 31, 23, 59, 59, 999999, tzinfo=JAPAN_TIMEZONE)
+        april_start = datetime(2027, 4, 1, tzinfo=JAPAN_TIMEZONE)
         for at in (datetime(2026, 3, 31, tzinfo=JAPAN_TIMEZONE),
                    datetime(2026, 4, 1, tzinfo=JAPAN_TIMEZONE),
-                   datetime(2026, 10, 31, tzinfo=JAPAN_TIMEZONE),
-                   datetime(2026, 11, 1, tzinfo=JAPAN_TIMEZONE),
-                   NOW, NOW + timedelta(microseconds=1)):
+                   datetime(2026, 9, 30, 23, 59, 59, 999999, tzinfo=JAPAN_TIMEZONE),
+                   datetime(2026, 10, 1, tzinfo=JAPAN_TIMEZONE),
+                   NOW, NOW + timedelta(microseconds=1), march_end, april_start):
             self.article(at=at, created_by=user)
-        for month, start, end, actual in (
-            (date(2026, 10, 1), date(2026, 4, 1), date(2026, 10, 31), 2),
-            (date(2027, 1, 1), date(2026, 11, 1), date(2027, 3, 31), 2),
+        for month, cutoff, start, end, actual, screen_actual in (
+            (date(2026, 9, 1), NOW, date(2026, 4, 1), date(2026, 9, 30), 2, 2),
+            (date(2026, 10, 1), NOW, date(2026, 10, 1), date(2027, 3, 31), 2, 3),
+            (date(2027, 1, 1), NOW, date(2026, 10, 1), date(2027, 3, 31), 2, 3),
+            (date(2027, 3, 1), march_end, date(2026, 10, 1), date(2027, 3, 31), 4, 4),
+            (date(2027, 4, 1), april_start, date(2027, 4, 1), date(2027, 9, 30), 1, 1),
         ):
             with self.subTest(month=month):
                 self.schedule.target_month = month
-                half = self.context()['report_half_year_target']
+                self.schedule.report_notice_at = cutoff
+                half = self.context(cutoff)['report_half_year_target']
+                members, _ = SummaryView.member_registry()
+                screen_half = SummaryView.half_year_posting_target(month, cutoff.date(), members)
+                for key in ('start', 'end', 'label', 'target'):
+                    self.assertEqual(half[key], screen_half[key])
+                # The screen includes posts later on the cutoff day; the schedule does not.
+                self.assertEqual(screen_half['actual'], screen_actual)
                 self.assertEqual((half['start'], half['end'], half['actual']), (start, end, actual))
                 self.assertEqual(half['faq'], actual)
                 self.assertEqual(half['target'], 300)
                 self.assertAlmostEqual(half['progress_percent'], actual / 300 * 100)
                 self.assertFalse(half['achieved'])
+
+    def test_leap_year_january_target_preserves_timestamp_cutoff_unlike_screen_date(self):
+        user = self.member('うるう年', 10)
+        cutoff = datetime(2028, 2, 29, 12, tzinfo=JAPAN_TIMEZONE)
+        self.schedule.target_month = date(2028, 1, 1)
+        for at in (datetime(2027, 9, 30, 23, 59, 59, 999999, tzinfo=JAPAN_TIMEZONE),
+                   datetime(2027, 10, 1, tzinfo=JAPAN_TIMEZONE),
+                   datetime(2028, 1, 1, tzinfo=JAPAN_TIMEZONE),
+                   cutoff, cutoff + timedelta(microseconds=1)):
+            self.article(at=at, created_by=user)
+        for notice, execution in ((cutoff, cutoff + timedelta(days=1)),
+                                  (cutoff + timedelta(days=1), cutoff)):
+            with self.subTest(notice=notice, execution=execution), timezone.override('UTC'):
+                self.schedule.report_notice_at = notice
+                context = self.context(execution)
+            half = context['report_half_year_target']
+            self.assertEqual((half['start'], half['end'], half['actual']),
+                             (date(2027, 10, 1), date(2028, 3, 31), 3))
+            self.assertEqual(context['report_member_totals']['post_count_total'], 1)
+        members, _ = SummaryView.member_registry()
+        with timezone.override(JAPAN_TIMEZONE):
+            screen = SummaryView.half_year_posting_target(date(2028, 1, 1), cutoff.date(), members)
+        self.assertEqual(screen['actual'], 4)  # Screen deliberately includes the entire local day.
+        self.assertEqual((screen['start'], screen['end']), (half['start'], half['end']))
 
     def test_missing_inactive_nonstaff_anonymous_and_synthetic_actors_fail_closed(self):
         actors = [None, AnonymousUser(), get_user_model()(username='unsaved', is_staff=True),

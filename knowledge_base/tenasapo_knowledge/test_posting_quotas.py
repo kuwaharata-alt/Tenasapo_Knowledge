@@ -11,12 +11,37 @@ from django.contrib.auth.models import Group
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 from django.db.migrations.loader import MigrationLoader
-from django.test import Client, TestCase
+from django.test import Client, SimpleTestCase, TestCase
 from django.urls import reverse
 
 from . import views
 from .models import KnowledgeArticle, PostingQuota, TipsArticle, UserProfile
-from .posting_quotas import posting_targets, quota_progress
+from .posting_quotas import half_year_period, posting_targets, quota_progress
+
+
+class HalfYearPeriodTests(SimpleTestCase):
+    def test_all_months_and_non_first_days_without_database_access(self):
+        for month in range(1, 13):
+            with self.subTest(month=month):
+                if 4 <= month <= 9:
+                    expected = (date(2026, 4, 1), date(2026, 9, 30), '45期上期')
+                else:
+                    year = 2025 if month <= 3 else 2026
+                    expected = (date(year, 10, 1), date(year + 1, 3, 31), f'{year - 1981}期下期')
+                self.assertEqual(half_year_period(date(2026, month, 1)), expected)
+                self.assertEqual(half_year_period(date(2026, month, 28)), expected)
+
+    def test_exact_boundaries_january_and_leap_day(self):
+        for target, start, end in (
+            (date(2027, 9, 30), date(2027, 4, 1), date(2027, 9, 30)),
+            (date(2027, 10, 1), date(2027, 10, 1), date(2028, 3, 31)),
+            (date(2028, 1, 1), date(2027, 10, 1), date(2028, 3, 31)),
+            (date(2028, 2, 29), date(2027, 10, 1), date(2028, 3, 31)),
+            (date(2028, 3, 31), date(2027, 10, 1), date(2028, 3, 31)),
+            (date(2028, 4, 1), date(2028, 4, 1), date(2028, 9, 30)),
+        ):
+            with self.subTest(target=target):
+                self.assertEqual(half_year_period(target)[:2], (start, end))
 
 
 class PostingTargetCalculationTests(TestCase):
@@ -402,9 +427,10 @@ class SummaryPostingTargetTests(TestCase):
         self.assertIn('目標達成', member)
         self.assertContains(response, 'colspan="6"')
         self.assertContains(response, '2026/10/01〜2026/10/31の投稿実績')
-        self.assertContains(response, '現在の承認済み件数')
-        self.assertContains(response, '当月実績（表示期間とは別）')
-        self.assertContains(response, '月別内訳（表示期間内）')
+        self.assertContains(response, '承認済み件数はその記事の現在の状態')
+        self.assertNotContains(response, '当月実績（表示期間とは別）')
+        self.assertContains(response, '期別・月別内訳')
+        self.assertNotContains(response, '月別内訳（表示期間内）')
         posting = html.split('id="summary-pane"', 1)[1].split('id="internal-pane"', 1)[0]
         self.assertNotIn('Good', posting)
         self.assertNotIn('閲覧', posting)
@@ -482,6 +508,7 @@ class SummaryPostingTargetTests(TestCase):
         self.assertEqual(card.count('aria-label="投稿実績の内訳"'), 3)
         self.assertIn('基本件数を超えた投稿', help_markup)
         self.assertIn('PDF・ホーム・チャット通知', help_markup)
+        self.assertIn('上期（4月〜9月）・下期（10月〜翌3月）', help_markup)
         self.assertNotIn('alpha', card)
 
     def test_personal_counts_use_login_owner_and_target_period_not_registry_or_saved_name(self):
@@ -537,12 +564,16 @@ class SummaryPostingTargetTests(TestCase):
 
     def test_half_year_target_boundaries_and_selected_target_month(self):
         for today, period, expected in (
-            (date(2027, 3, 12), 'current', '下半期（11月〜3月）'),
-            (date(2027, 4, 12), 'current', '上半期（4月〜10月）'),
-            (date(2026, 10, 12), 'current', '上半期（4月〜10月）'),
-            (date(2026, 11, 12), 'current', '下半期（11月〜3月）'),
-            (date(2027, 1, 12), 'current', '下半期（11月〜3月）'),
-            (date(2026, 11, 12), 'previous', '上半期（4月〜10月）'),
+            (date(2027, 3, 31), 'current', '45期下期'),
+            (date(2027, 4, 1), 'current', '46期上期'),
+            (date(2026, 9, 30), 'current', '45期上期'),
+            (date(2026, 10, 1), 'current', '45期下期'),
+            (date(2026, 11, 12), 'current', '45期下期'),
+            (date(2027, 1, 12), 'current', '45期下期'),
+            (date(2026, 10, 1), 'previous', '45期上期'),
+            (date(2026, 11, 12), 'previous', '45期下期'),
+            (date(2026, 1, 12), 'current', '44期下期'),
+            (date(2028, 4, 1), 'current', '47期上期'),
         ):
             with self.subTest(today=today, period=period):
                 with patch.object(views.timezone, 'localdate', return_value=today):
@@ -551,15 +582,24 @@ class SummaryPostingTargetTests(TestCase):
                 card = html.split('id="posting-half-year-target"', 1)[1].split('</div>\n                    </div>', 1)[0]
                 self.assertIn('/ 必要件数 300 件"', card)
                 self.assertEqual(response.context['half_year_target']['label'], expected)
+                half = response.context['half_year_target']
+                start, end = half['start'], half['end']
+                self.assertIn(f'対象期間：{expected}（{start.year}/{start.month}/{start.day}～'
+                              f'{end.year}/{end.month}/{end.day}）', card)
                 self.assertEqual(html.count('class="col-12 col-lg-4"'), 3)
 
     def test_half_year_actual_counts_boundaries_local_dates_and_year_rollover(self):
-        # JST midnight boundaries: two posts belong to each half, not the adjacent one.
+        KnowledgeArticle.objects.all().delete()
+        TipsArticle.objects.all().delete()
+        # JST midnight boundaries and today (inclusive), not just the selected month.
         for model, timestamp in (
             (KnowledgeArticle, '2026-03-31T23:59:59+09:00'),
             (KnowledgeArticle, '2026-04-01T00:00:00+09:00'),
-            (TipsArticle, '2026-10-31T23:59:59+09:00'),
-            (KnowledgeArticle, '2026-11-01T00:00:00+09:00'),
+            (TipsArticle, '2026-09-30T23:59:59+09:00'),
+            (KnowledgeArticle, '2026-10-01T00:00:00+09:00'),
+            (TipsArticle, '2026-10-12T23:59:59+09:00'),
+            (KnowledgeArticle, '2026-10-13T00:00:00+09:00'),
+            (KnowledgeArticle, '2027-01-01T00:00:00+09:00'),
             (TipsArticle, '2027-03-31T23:59:59+09:00'),
             (TipsArticle, '2027-04-01T00:00:00+09:00'),
         ):
@@ -567,11 +607,15 @@ class SummaryPostingTargetTests(TestCase):
                                            visible_to_customer=True, is_approved=False)
             model.objects.filter(pk=article.pk).update(created_at=timestamp)
         for today, period, start, end, expected in (
-            (date(2026, 11, 12), 'previous', date(2026, 4, 1), date(2026, 10, 31), 4),
-            (date(2026, 11, 12), 'current', date(2026, 11, 1), date(2027, 3, 31), 1),
-            (date(2027, 3, 31), 'all', date(2026, 11, 1), date(2027, 3, 31), 2),
-            (date(2027, 4, 12), 'previous', date(2026, 11, 1), date(2027, 3, 31), 2),
-            (date(2027, 4, 12), 'current', date(2027, 4, 1), date(2027, 10, 31), 1),
+            (date(2026, 9, 30), 'current', date(2026, 4, 1), date(2026, 9, 30), 2),
+            (date(2026, 10, 1), 'previous', date(2026, 4, 1), date(2026, 9, 30), 2),
+            (date(2026, 10, 1), 'current', date(2026, 10, 1), date(2027, 3, 31), 1),
+            (date(2026, 10, 12), 'current', date(2026, 10, 1), date(2027, 3, 31), 2),
+            (date(2026, 11, 12), 'previous', date(2026, 10, 1), date(2027, 3, 31), 3),
+            (date(2027, 1, 12), 'current', date(2026, 10, 1), date(2027, 3, 31), 4),
+            (date(2027, 3, 31), 'all', date(2026, 10, 1), date(2027, 3, 31), 5),
+            (date(2027, 4, 12), 'previous', date(2026, 10, 1), date(2027, 3, 31), 5),
+            (date(2027, 4, 12), 'current', date(2027, 4, 1), date(2027, 9, 30), 1),
         ):
             with self.subTest(today=today, period=period):
                 with patch.object(views.timezone, 'localdate', return_value=today):

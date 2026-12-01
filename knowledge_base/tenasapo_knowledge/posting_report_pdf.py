@@ -20,6 +20,7 @@ from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.cidfonts import UnicodeCIDFont
 from reportlab.platypus import Flowable, Image, KeepTogether, PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
+from .fiscal_periods import format_half_year_period
 from .posting_quotas import quota_progress
 from .templatetags.article_extras import render_inline_images
 
@@ -400,9 +401,6 @@ def build_posting_report_pdf(context):
     def count(actual, required):
         return f'{actual} / {required if required is not None else "未確定"} 件'
 
-    def period(start, end):
-        return f'{start:%Y/%m/%d}〜{end:%Y/%m/%d}'
-
     month_start = context['report_month_start']
     report_month = f'{month_start.year}年{month_start.month}月'
     half = context['report_half_year_target']
@@ -411,7 +409,7 @@ def build_posting_report_pdf(context):
              p('メンバー別の投稿状況・グラフ・記事一覧は出力対象月で集計します。半期目標は対象月の属する半期です。'),
              Spacer(1, 20), p('半期目標', heading)]
     target_rows = [['目標・対象', '期間', '投稿数 / 必要件数', 'Q&A・Tips内訳']]
-    target_rows.append(['半期目標（全メンバー）', period(half['start'], half['end']),
+    target_rows.append(['半期目標（全メンバー）', format_half_year_period(half['start'], half['end']),
                         count(half['actual'], half['target']) + f'（{half["progress_percent"]:.1f}%）',
                         f'Q&A {half["faq"]} 件 / Tips {half["tips"]} 件'])
     story.extend([table(target_rows, [width * .24, width * .23, width * .23, width * .30],

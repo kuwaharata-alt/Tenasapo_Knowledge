@@ -22,7 +22,7 @@ def report_context(**article_changes):
                    created_at=datetime(2026, 1, 10, 12), question='質問本文', body='回答本文')
     article.update(article_changes)
     return dict(report_month='2026-01', report_month_start=date(2026, 1, 1),
-                report_half_year_target=dict(start=date(2025, 11, 1), end=date(2026, 4, 30),
+                report_half_year_target=dict(start=date(2025, 10, 1), end=date(2026, 3, 31),
                                              actual=1, target=10, progress_percent=10, faq=1, tips=0),
                 report_member_summaries=[], report_monthly_target=None,
                 report_member_totals=dict(faq_post_count=1, tips_post_count=0, post_count_total=1),
@@ -83,6 +83,7 @@ class PostingReportPDFTests(SimpleTestCase):
             paragraphs, _ = self.drawn_paragraphs(context)
         text = ''.join(text for _, text in paragraphs)
         self.assertIn('出力対象月：2026年1月', text)
+        self.assertIn('44期下期（2025/10/1～2026/3/31）', text)
         self.assertIn('2026年1月 の投稿ナレッジ一覧', text)
         self.assertIn('メンバー投稿数（2026年1月）', text)
         self.assertLess(text.index('メンバー投稿数（2026年1月）'),
