@@ -91,7 +91,12 @@ window.addEventListener('load', () => setTimeout(() => {
     assert(helpToggle.getAttribute('aria-expanded') === 'false', 'collapsed state updated');
     assert(helpToggle.parentElement.contains(document.getElementById('posting-target-title')), 'info button is next to heading');
     const card = document.querySelector('.posting-target-card');
-    assert(card.textContent.includes('45期下期（2026/10/1～2027/3/31）'), 'fiscal half-year period uses shared unpadded date label');
+    const halfYear = document.getElementById('posting-half-year-target');
+    assert(halfYear.textContent.includes('45期下期（2026/10/1～2027/3/31）'), 'fiscal half-year period uses shared unpadded date label');
+    assert(halfYear.querySelector('.posting-target-total').textContent === '3', 'half-year actual is independent of chart actual');
+    assert(halfYear.querySelector('[aria-label="投稿数 3 件 / 必要件数 300 件"]'), 'half-year metric displays actual 3 against target 300');
+    assert(halfYear.querySelector('[data-half-year-progress]').textContent === '進捗率 1.0%', 'half-year progress uses its own actual and target');
+    const halfYearBefore = halfYear.innerHTML;
     document.querySelectorAll('h2').forEach(heading => {
      assert(heading.classList.contains('summary-section-title'), 'all section headings use the shared style');
      assert(heading.querySelector('i.bi[aria-hidden="true"]'), 'all section headings have decorative icons');
@@ -241,7 +246,8 @@ window.addEventListener('load', () => setTimeout(() => {
     totalWidget.querySelectorAll('[role="tab"]')[1].click();
     totalWidget.querySelector('.summary-half-panel:not([hidden]) [data-month="2027-04"]').click();
     assert(memberWidget.querySelector('[role="tab"][aria-selected="true"]').id === memberBefore, 'total and member fiscal state are independent');
-    assert(card.textContent.includes('下段の期・月選択とは独立') && card.textContent.includes('300'), 'half-year remains fixed at 300');
+    // Explanatory copy may change; the displayed period, counts and progress must not.
+    assert(halfYear.innerHTML === halfYearBefore, 'fiscal and month selection preserve the half-year period, actual, target 300 and progress');
     });
     totalColumns.forEach((cell, index) => {
      assert(Math.abs(cell.getBoundingClientRect().width - memberColumns[index].getBoundingClientRect().width) < 1, 'expanded details preserve main column alignment');
