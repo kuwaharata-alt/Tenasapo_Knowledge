@@ -65,7 +65,7 @@
     .review-expandable-row { cursor: pointer; }
     .review-title-text { display: block; font-weight: 600; }
     .review-row-actions { display: grid; grid-template-columns: minmax(0, 1fr) 2rem; align-items: center; gap: .5rem; width: 100%; }
-    .review-main-actions { display: flex; justify-content: center; align-items: center; gap: .5rem; }
+    .review-main-actions { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: .5rem; }
     .review-title-toggle { display: inline-flex; align-items: center; justify-content: center; width: 2rem; height: 2rem; padding: 0; color: var(--tk-muted); border: 0; background: transparent; flex-shrink: 0; justify-self: end; }
     .review-title-text { min-width: 0; overflow-wrap: anywhere; }
     .review-toggle-icon { flex-shrink: 0; }
@@ -318,6 +318,14 @@
                                     data-reviewer-comment="{{ item.reviewer_comment|escape }}"
                                     data-remand-reason="{{ item.remand_reason|escape }}"
                                 >{% if item.approval_status == 'approved' %}確認{% else %}レビュー{% endif %}</button>
+                                {% if can_edit_review_memo %}
+                                    <button class="btn btn-outline-secondary btn-sm text-nowrap review-memo-open-btn" type="button"
+                                        data-bs-toggle="modal" data-bs-target="#reviewMemoModal"
+                                        data-row-key="{{ item.type }}-{{ item.id }}"
+                                        data-title="{{ item.title|escape }}"
+                                        data-memo-url="{% url 'review_memo' item.type item.id %}"
+                                        data-reviewer-comment="{{ item.reviewer_comment|escape }}">メモ</button>
+                                {% endif %}
                                                             </div>
                                 <button class="btn review-title-toggle shadow-none" type="button"
                                     data-bs-toggle="collapse" data-bs-target="#inline-review-{{ item.type }}-{{ item.id }}"
@@ -388,12 +396,10 @@
             <pre class="small bg-light border rounded p-3 mb-0 review-html-code-block"><code>{{ item.preview_html_code|escape }}</code></pre>
         </details>
 
-        {% if item.ai_review or item.remand_reason or item.reviewer_comment %}
             <div class="border-top pt-3 mt-3 d-flex flex-wrap gap-2">
-            {% if item.reviewer_comment %}
-                <button type="button" class="btn btn-outline-secondary btn-sm review-text-popup-btn"
-                data-popup-title="承認者コメント" data-popup-content="{{ item.reviewer_comment|escape }}">承認者コメント</button>
-            {% endif %}
+                <button type="button" class="btn btn-outline-secondary btn-sm review-text-popup-btn review-comment-display"
+                data-comment-key="{{ item.type }}-{{ item.id }}"{% if not item.reviewer_comment %} hidden{% endif %}
+                data-popup-title="レビュー用メモ（承認者コメントと共通）" data-popup-content="{{ item.reviewer_comment|escape }}">レビュー用メモ（承認者コメントと共通）</button>
                 {% if item.ai_review %}
                     <button
                         type="button"
@@ -411,7 +417,6 @@
                     >差戻し理由</button>
                 {% endif %}
             </div>
-        {% endif %}
     </div>
 {% endfor %}
 
@@ -446,8 +451,9 @@
                             <textarea class="form-control" id="reviewAiReview" rows="3" placeholder="AIレビューを入力"></textarea>
                         </div>
                         <div>
-                            <label class="form-label" for="reviewReviewerComment">承認者コメント</label>
+                            <label class="form-label" for="reviewReviewerComment">レビュー用メモ（承認者コメントと共通）</label>
                             <textarea class="form-control" id="reviewReviewerComment" rows="3" placeholder="承認者コメントを入力（任意）"></textarea>
+                            <div class="form-text">承認・差戻し時も同じ欄を保存します。承認リセットで消去されます。</div>
                         </div>
                         <div id="reviewRemandReasonBlock" class="d-none">
                             <label class="form-label" for="reviewRemandComment">差戻し理由</label>
@@ -502,7 +508,7 @@
                     <div id="reviewSummaryRemandText" class="border rounded p-2" style="white-space: pre-wrap; font-size: 0.8rem; line-height: 1.4;">（未入力）</div>
                 </div>
                 <div>
-                    <div class="fw-semibold small text-muted mb-1">承認者コメント</div>
+                    <div class="fw-semibold small text-muted mb-1">レビュー用メモ（承認者コメントと共通）</div>
                     <div id="reviewSummaryReviewerComment" class="border rounded p-3 mb-3" style="white-space: pre-wrap; overflow-wrap: anywhere;">（未入力）</div>
                     <div class="fw-semibold small text-muted mb-1">AIコメント</div>
                     <div id="reviewSummaryAiText" class="border rounded p-3 bg-light" style="white-space: pre-wrap; line-height: 1.45; font-size: 0.8rem; max-height: 18rem; overflow-y: auto; word-break: break-word;">（未入力）</div>
@@ -511,6 +517,31 @@
         </div>
     </div>
 </div>
+
+{% if can_edit_review_memo %}
+<div class="modal fade" id="reviewMemoModal" tabindex="-1" aria-labelledby="reviewMemoModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <form class="modal-content" id="reviewMemoForm" method="post">
+            {% csrf_token %}
+            <div class="modal-header">
+                <h5 class="modal-title" id="reviewMemoModalLabel">メモ</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="閉じる"></button>
+            </div>
+            <div class="modal-body">
+                <div id="reviewMemoTargetTitle" class="mb-3 text-break"></div>
+                <label class="form-label" for="reviewMemoComment">レビュー用メモ（承認者コメントと共通）</label>
+                <textarea class="form-control" id="reviewMemoComment" name="reviewer_comment" rows="5"></textarea>
+                <div class="form-text">メモのみ保存します。空欄で消去できます。承認リセットで消去されます。</div>
+                <div id="reviewMemoMessage" role="status" aria-live="polite" class="mt-2 text-break"></div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">閉じる</button>
+                <button type="submit" class="btn btn-primary" id="reviewMemoSaveBtn">メモ保存</button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endif %}
 
 {% if can_approve_review %}
     <form id="reviewApproveForm" method="post" class="d-none">
@@ -550,6 +581,80 @@ document.addEventListener('DOMContentLoaded', function() {
     const aiReviewInput = document.getElementById('reviewAiReview');
     const reviewerCommentInput = document.getElementById('reviewReviewerComment');
     const remandReasonInput = document.getElementById('reviewRemandComment');
+
+    const memoForm = document.getElementById('reviewMemoForm');
+    if (memoForm) {
+        const memoModal = document.getElementById('reviewMemoModal');
+        const memoInput = document.getElementById('reviewMemoComment');
+        const memoSave = document.getElementById('reviewMemoSaveBtn');
+        const memoMessage = document.getElementById('reviewMemoMessage');
+        let memoTarget = null;
+        let memoSaving = false;
+        document.querySelectorAll('.review-memo-open-btn').forEach(button => {
+            button.addEventListener('click', function(event) {
+                if (memoSaving) {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    return;
+                }
+                memoTarget = this;
+                memoInput.value = this.dataset.reviewerComment || '';
+                memoMessage.textContent = '';
+                document.getElementById('reviewMemoTargetTitle').textContent = this.dataset.title || '';
+            });
+        });
+        memoModal.addEventListener('shown.bs.modal', () => memoInput.focus());
+        // Do not allow dismissal/reselection while a request is in flight.
+        memoModal.addEventListener('hide.bs.modal', event => {
+            if (memoSaving) event.preventDefault();
+        });
+        memoForm.addEventListener('submit', async function(event) {
+            event.preventDefault();
+            if (memoSaving || !memoTarget) return;
+            const target = memoTarget;
+            const key = target.dataset.rowKey;
+            memoSaving = true;
+            memoSave.disabled = true;
+            memoInput.disabled = true;
+            memoMessage.textContent = '保存中…';
+            memoMessage.classList.remove('text-danger');
+            try {
+                const data = new FormData();
+                data.append('reviewer_comment', memoInput.value);
+                data.append('csrfmiddlewaretoken', memoForm.querySelector('[name="csrfmiddlewaretoken"]').value);
+                const response = await fetch(target.dataset.memoUrl, {
+                    method: 'POST', body: data, credentials: 'same-origin',
+                    headers: {'Accept': 'application/json'}
+                });
+                const result = await response.json();
+                if (!response.ok || result.ok !== true || typeof result.reviewer_comment !== 'string') {
+                    throw new Error(result.error || 'メモを保存できませんでした。');
+                }
+                const comment = result.reviewer_comment;
+                const row = document.getElementById(`review-row-${key}`);
+                row.querySelectorAll('[data-reviewer-comment]').forEach(button => {
+                    button.dataset.reviewerComment = comment;
+                });
+                document.querySelectorAll('.review-comment-display').forEach(button => {
+                    if (button.dataset.commentKey !== key) return;
+                    button.dataset.popupContent = comment;
+                    button.hidden = !comment;
+                    const detail = button.nextElementSibling;
+                    if (detail?.classList.contains('review-popup-detail')) detail.textContent = comment;
+                });
+                memoInput.value = comment;
+                if (currentFocusKey === key && reviewerCommentInput) reviewerCommentInput.value = comment;
+                memoMessage.textContent = 'メモを保存しました。';
+            } catch (error) {
+                memoMessage.classList.add('text-danger');
+                memoMessage.textContent = error instanceof SyntaxError ? 'メモを保存できませんでした。再度お試しください。' : (error.message || 'メモを保存できませんでした。');
+            } finally {
+                memoSaving = false;
+                memoSave.disabled = false;
+                memoInput.disabled = false;
+            }
+        });
+    }
 
     const queryFocusKey = new URLSearchParams(window.location.search).get('focus');
     const savedFocusKey = sessionStorage.getItem(REVIEW_LAST_FOCUS_KEY);

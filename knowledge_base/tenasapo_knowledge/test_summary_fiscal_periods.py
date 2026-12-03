@@ -126,7 +126,7 @@ class SummaryFiscalPeriodTests(TestCase):
                     # Every paired month has posting counts followed by approvals.
                     rows = re.findall(r'<tr class="summary-month-(?:start|approved)">(.*?)</tr>',
                                       detail, re.S)
-                    counts = [[int(value) for value in re.findall(r'<td class="text-end">(\d+)</td>', row)]
+                    counts = [[int(value) for value in re.findall(r'data-count="(\d+)"', row)]
                               for row in rows]
                     self.assertEqual(sum(row[0] for row in counts[::2]), 12)
                     self.assertEqual(sum(row[0] for row in counts[1::2]), 6)
@@ -154,7 +154,11 @@ class SummaryFiscalPeriodTests(TestCase):
                     self.assertEqual(len(months), 24)
                     self.assertEqual((months[0], months[11]), (first, last))
                     self.assertEqual((months[12], months[-1]), ('2026-04', '2027-03'))
-                    self.assertEqual(re.findall(r'<td class="text-end">(\d+)</td>', detail), ['0'] * 156)
+                    self.assertEqual(re.findall(r'data-count="(\d+)"', detail), ['0'] * 144)
+                    footers = re.findall(r'<tfoot\b.*?</tfoot>', detail, re.S)
+                    self.assertEqual(len(footers), 2)
+                    for footer in footers:
+                        self.assertEqual(re.findall(r'<td class="text-end">(\d+)</td>', footer), ['0'] * 6)
 
     def test_widget_renders_separate_presets_and_preselected_month_toggles(self):
         response = self.client.get(reverse('summary'), {'period': 'previous'})

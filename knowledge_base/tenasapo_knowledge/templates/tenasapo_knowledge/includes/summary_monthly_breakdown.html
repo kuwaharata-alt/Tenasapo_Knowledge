@@ -1,8 +1,9 @@
-{% load summary_extras %}
+{% load summary_extras l10n %}
 <details class="summary-detail-panel" open id="monthly-breakdown-{{ detail_key }}">
     <summary><i class="bi bi-calendar3 me-1" aria-hidden="true"></i>期別・月別内訳</summary>
     {% include 'tenasapo_knowledge/includes/summary_detail_help.html' with kind='months' title='期別・月別内訳' explanation='上部の全期間・当月・前月フィルターとは独立した全期間の投稿データです。年間は4月〜翌3月の12か月、上半期は4〜9月、下半期は10月〜翌3月、月選択は該当月の月初〜月末を表示します。当月は実際の当月を含む期へ移動します。初期表示は45期の年間です。2026年4月〜2027年3月が45期です。投稿日の属する月で集計し、承認済み件数はその記事の現在の状態です。承認日時の集計ではありません。全期間と同じく未来日付の登録データも含み、半期進捗の本日までという締切とは異なります。下段の選択は上段の半期目標・ランキング・PDF・通知に影響しません。' %}
     <p class="small text-muted">上部の表示期間フィルターとは独立／全期間の登録データ（未来日付を含む）</p>
+    <p class="summary-detail-note">投稿数のみを各月の目標と比較します。合計の達成にはQ&amp;A・Tipsの基本目標と共通追加枠（＋α）の充足が必要です。0件目標は達成、未設定月は目標未確定、2026年6月開始前は対象外です。総件数欄の数値は投稿総数、達成判定は現在の分析対象メンバー全員（投稿0件を含む）の達成人数・達成率です。非表示メンバーの表示設定・保存名優先・同名集約は実績と同じ基準で、過去の在籍人数を表すものではありません。承認済み件数と期間合計には達成判定を付けません。</p>
     <noscript><p class="small text-muted">JavaScriptが無効のため、各期の年間・全12か月を表示しています。月の選択にはJavaScriptが必要です。</p></noscript>
     {% with years=months|fiscal_years:summary_as_of %}
     <div class="summary-half-tabs" role="tablist" aria-label="月別内訳の期選択" hidden>
@@ -49,15 +50,15 @@
                     <tr class="summary-month-start">
                         <th scope="rowgroup" rowspan="2" class="text-nowrap summary-month-label">{{ month_item.month }}</th>
                         <th scope="row" class="text-nowrap">投稿数</th>
-                        <td class="text-end">{{ month_item.post_count_total }}</td>
-                        <td class="text-end">{{ month_item.faq_post_count }}</td>
-                        <td class="text-end">{{ month_item.tips_post_count }}</td>
+                        <td class="text-end" data-count="{{ month_item.post_count_total|unlocalize }}"><span class="summary-month-count">{{ month_item.post_count_total }}</span>{% include 'tenasapo_knowledge/includes/summary_monthly_quota_status.html' with status=month_item.monthly_quota.total %}</td>
+                        <td class="text-end" data-count="{{ month_item.faq_post_count|unlocalize }}"><span class="summary-month-count">{{ month_item.faq_post_count }}</span>{% include 'tenasapo_knowledge/includes/summary_monthly_quota_status.html' with status=month_item.monthly_quota.faq %}</td>
+                        <td class="text-end" data-count="{{ month_item.tips_post_count|unlocalize }}"><span class="summary-month-count">{{ month_item.tips_post_count }}</span>{% include 'tenasapo_knowledge/includes/summary_monthly_quota_status.html' with status=month_item.monthly_quota.tips %}</td>
                     </tr>
                     <tr class="summary-month-approved">
                         <th scope="row" class="text-nowrap">承認済み件数</th>
-                        <td class="text-end">{{ month_item.approved_count_total }}</td>
-                        <td class="text-end">{{ month_item.faq_approved_count }}</td>
-                        <td class="text-end">{{ month_item.tips_approved_count }}</td>
+                        <td class="text-end" data-count="{{ month_item.approved_count_total|unlocalize }}">{{ month_item.approved_count_total }}</td>
+                        <td class="text-end" data-count="{{ month_item.faq_approved_count|unlocalize }}">{{ month_item.faq_approved_count }}</td>
+                        <td class="text-end" data-count="{{ month_item.tips_approved_count|unlocalize }}">{{ month_item.tips_approved_count }}</td>
                     </tr>
                 </tbody>
                 {% endfor %}
@@ -105,7 +106,7 @@
                 panel.querySelector('[data-total-label]').textContent = period ? period.textContent + '合計' : '選択月合計';
                 const values = Array(6).fill(0);
                 selected.forEach(body => body.querySelectorAll('td').forEach((cell, index) => {
-                    values[index] += Number(cell.textContent.trim().replace(/,/g, ''));
+                    values[index] += Number(cell.dataset.count);
                 }));
                 panel.querySelectorAll('tfoot td').forEach((cell, index) => { cell.textContent = values[index]; });
             };

@@ -11,7 +11,8 @@ import tempfile
 from django.template.loader import render_to_string
 from django.test import SimpleTestCase
 
-from .templatetags.summary_extras import COUNT_KEYS
+from .summary_monthly_quotas import monthly_quota_status
+from .templatetags.summary_extras import COUNT_KEYS, fiscal_years
 
 
 class SummaryFiscalWidgetBrowserTests(SimpleTestCase):
@@ -38,10 +39,23 @@ class SummaryFiscalWidgetBrowserTests(SimpleTestCase):
                             for month, count in (('2026-04', 2), ('2026-06', 4), ('2026-09', 3), ('2026-10', 5),
                                                  ('2027-01', 7), ('2027-03', 13), ('2027-04', 11))
                         ]}
-                        widgets = ''.join(render_to_string(
-                            'tenasapo_knowledge/includes/summary_posting_details.html',
-                            {'stats': stats, 'detail_key': key, 'summary_as_of': anchor},
-                        ) for key in ('total', 'member'))
+                        widgets = ''
+                        for key in ('total', 'member'):
+                            rows = [row for year in fiscal_years(stats['fiscal_monthly_totals'], anchor)
+                                    for row in year['months']]
+                            for row in rows:
+                                target = (None if row['month'] == '2026-07' else
+                                          dict(faq=0, tips=0, alpha=0, total=0) if row['month'] == '2026-08'
+                                          else dict(faq=2, tips=1, alpha=1, total=4))
+                                row['monthly_quota'] = monthly_quota_status(
+                                    row, target, before_start=row['month'] < '2026-06',
+                                    members=[row, {}] if key == 'total' else None,
+                                )
+                            widgets += render_to_string(
+                                'tenasapo_knowledge/includes/summary_posting_details.html',
+                                {'stats': {**stats, 'fiscal_monthly_rows': rows},
+                                 'detail_key': key, 'summary_as_of': anchor},
+                            )
                         # sandbox without allow-scripts is a real no-JS document;
                         # the parent can still inspect its layout and numbers.
                         child = Path(directory) / name
@@ -85,6 +99,21 @@ cases.forEach(test => {
     assert(current, 'actual current fiscal year exists even without data');
     const bodies = Array.from(fixed.querySelectorAll('tbody[data-month]'));
     assert(bodies.length === 12, 'all twelve source rows exist without fetching');
+    assert(bodies.every(body => body.querySelectorAll('.summary-month-start [data-quota-state]').length === 3), 'all three posting cells have status');
+    assert(!root.querySelector('.summary-month-approved .summary-month-quota'), 'approvals never get posting target badges');
+    assert(!root.querySelector('tfoot .summary-month-quota'), 'period sums never get monthly target badges');
+    assert(bodies[0].querySelector('[data-quota-state="not_applicable"]'), 'before start is not applicable');
+    assert(bodies[3].querySelector('[data-quota-state="unset"]'), 'unset July never inherits June');
+    assert(bodies[4].querySelectorAll('[data-quota-state="achieved"]').length === 3, 'zero target is explicitly achieved');
+    assert(bodies[4].querySelector('.summary-month-quota').textContent.includes('0件'), 'zero target value is readable');
+    bodies.forEach(body => body.querySelectorAll('.summary-month-quota .badge').forEach(badge => {
+     assert(badge.getBoundingClientRect().width <= badge.closest('td').getBoundingClientRect().width, 'status badge stays inside its cell');
+    }));
+    if (root.querySelector('details').id.endsWith('-total')) {
+     assert(bodies[2].querySelector('.summary-month-quota').textContent.includes('1人目標'), 'team shows per-person target');
+     assert(bodies[2].querySelector('.summary-month-quota').textContent.includes('/2人'), 'team denominator includes zero-post member');
+     assert(bodies[2].querySelector('[data-quota-state="unachieved"]'), 'concentrated total cannot achieve for all members');
+    }
     if (!test.scripts) {
         panels.forEach(panel => {
          assert(panel.querySelectorAll('tbody[data-month]').length === 12, 'noJS twelve slots in every fiscal year');
@@ -95,7 +124,7 @@ cases.forEach(test => {
      assert(root.querySelector('[role="tablist"]').hidden, 'nonfunctional tabs not exposed');
         assert(root.querySelector('noscript').textContent.includes('全12か月'), 'noJS fallback explained');
         assert(fixed.querySelector('tfoot td').textContent === (test.empty ? '0' : '34'), 'scriptless annual total');
-     assert(bodies[9].querySelector('td').textContent === (test.empty ? '0' : '7'), 'scriptless January number');
+    assert(bodies[9].querySelector('td').dataset.count === (test.empty ? '0' : '7'), 'scriptless January number');
     } else {
     const tabs = Array.from(root.querySelectorAll('[role="tab"]'));
     const selected = () => panels.find(panel => !panel.hidden);
@@ -103,7 +132,7 @@ cases.forEach(test => {
     const shown = panel => Array.from(panel.querySelectorAll('tbody[data-month]:not([hidden])'));
     const checkTotals = panel => {
      const sums = Array(6).fill(0);
-     shown(panel).forEach(body => body.querySelectorAll('td').forEach((cell, index) => sums[index] += Number(cell.textContent)));
+    shown(panel).forEach(body => body.querySelectorAll('td').forEach((cell, index) => sums[index] += Number(cell.dataset.count)));
      assert(Array.from(panel.querySelectorAll('tfoot td'), cell => Number(cell.textContent)).join() === sums.join(), 'all six footer cells sum only visible months');
         const keys = shown(panel).map(body => body.dataset.month);
         panel.querySelectorAll('button[data-month]').forEach(button => {

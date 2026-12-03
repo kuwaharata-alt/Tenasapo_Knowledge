@@ -108,6 +108,7 @@ from .models import (
 )
 from .utils import can_view_view_history, resolve_saved_or_user_display_name, resolve_user_display_name
 from .posting_quotas import half_year_period, posting_targets, quota_progress, summary_filters
+from .summary_monthly_quotas import attach_monthly_quota_rows
 from .category_genres import (
     CATEGORY_GENRES, OTHER_GENRE, category_genre_keys, category_matches_genre,
     genre_fields, genre_for_parent, group_parents_by_genre, normalize_genre_key,
@@ -3420,6 +3421,7 @@ class SummaryView(StaffRequiredMixin, TemplateView):
         context['summary_totals']['fiscal_monthly_totals'] = list(fiscal_totals.values())
         for item in member_summaries:
             item['fiscal_monthly_totals'] = list(fiscal_members[item['name']].values())
+        attach_monthly_quota_rows(context['summary_totals'], member_summaries, today)
 
         # ── 社内タブ用（旧集計） ──────────────────────────────────────────────
         internal_faq_articles = list(
@@ -5920,6 +5922,35 @@ class ProjectDocumentRevisionHistoryAPIView(View):
         })
 
 
+def can_edit_review_memo(user):
+    return (
+        can_edit_article(user)
+        and is_reviewer_user(user)
+        and not is_demo_user(user)
+        and not is_customer_user(user)
+    )
+
+
+class ReviewMemoView(View):
+    """Save only the shared review comment, without approval or notifications."""
+
+    def post(self, request, kind, pk):
+        if not can_edit_review_memo(request.user):
+            return JsonResponse({'ok': False, 'error': 'メモを編集する権限がありません。'}, status=403)
+        model = {'faq': KnowledgeArticle, 'tips': TipsArticle}.get(kind)
+        if model is None:
+            raise Http404
+        article = get_object_or_404(model, pk=pk)
+        if 'reviewer_comment' not in request.POST:
+            return JsonResponse({'ok': False, 'error': 'メモが指定されていません。'}, status=400)
+        # Browsers serialize multipart text with CRLF; keep textarea/DOM text consistent.
+        comment = request.POST['reviewer_comment'].replace('\r\n', '\n').replace('\r', '\n').strip()
+        # TextField has no max_length; allow long notes within Django's request limit.
+        article.reviewer_comment = comment
+        article.save(update_fields=['reviewer_comment'])
+        return JsonResponse({'ok': True, 'reviewer_comment': comment})
+
+
 class ReviewListView(TemplateView):
     template_name = 'tenasapo_knowledge/review_list.html'
 
@@ -6221,7 +6252,8 @@ class ReviewListView(TemplateView):
         context['created_month'] = created_month
         context['review_result_count'] = len(review_items)
         context['can_approve_review'] = can_approve_article(self.request.user)
-        context['use_edit_button_in_review_list'] = can_reset_approval(self.request.user)
+        context['can_edit_review_memo'] = can_edit_review_memo(self.request.user)
+        context['use_edit_button_in_review_list'] = can_edit_article(self.request.user)
         context['return_to'] = self.request.get_full_path()
         return context
 

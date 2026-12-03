@@ -322,6 +322,27 @@ class ReviewListLayoutTests(TestCase):
             self.assertFalse(parser.find(id=element_id), element_id)
         self.assertTrue(parser.find(css_class='review-open-btn'))
 
+    def test_edit_links_and_memo_permissions_preserve_next_and_comment(self):
+        for user in (self.reviewer, self.editor):
+            self.client.force_login(user)
+            response = self.client.get(reverse('review_list'), self.params(sort='title'))
+            parser = self.parse(response)
+            self.assertTrue(response.context['use_edit_button_in_review_list'])
+            self.assertEqual(response.context['can_edit_review_memo'], user == self.reviewer)
+            for kind, _, item in self.items:
+                row = parser.find(id=f'review-row-{kind}-{item.pk}')[0]
+                edit = [node for node in parser.find(tag='a') if row in node['parents']]
+                self.assertEqual(len(edit), 1)
+                prefix = 'article' if kind == 'faq' else 'tip'
+                self.assertEqual(urlsplit(edit[0]['attrs']['href']).path, reverse(f'{prefix}_edit', args=[item.pk]))
+                self.assertEqual(parse_qs(urlsplit(edit[0]['attrs']['href']).query)['next'],
+                                 [response.wsgi_request.get_full_path()])
+                memo = [node for node in parser.find(css_class='review-memo-open-btn') if row in node['parents']]
+                self.assertEqual(len(memo), int(user == self.reviewer))
+                if memo:
+                    self.assertEqual(memo[0]['attrs']['data-memo-url'], reverse('review_memo', args=[kind, item.pk]))
+            self.assertEqual(len(parser.find(tag='form', id='reviewMemoForm')), int(user == self.reviewer))
+
     def test_review_action_emphasis_matches_approval_status(self):
         self.client.force_login(self.reviewer)
         parser = self.parse(self.client.get(reverse('review_list'), self.params()))

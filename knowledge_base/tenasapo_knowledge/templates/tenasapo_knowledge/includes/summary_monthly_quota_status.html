@@ -1,0 +1,12 @@
+{% if status %}
+<span class="summary-month-quota" data-quota-state="{{ status.state }}">
+    <span class="badge {% if status.achieved %}text-bg-success{% else %}text-bg-secondary{% endif %}">{{ status.label }}</span>
+    {% if status.state == 'not_applicable' %}
+        <span>{{ status.reason }}</span>
+    {% elif status.target != None %}
+        <span>{% if status.is_team %}1人目標{% else %}目標{% endif %} {{ status.target }}件</span>
+        {% if status.is_team %}<span>達成 {{ status.achieved_count }}/{{ status.member_count }}人（{{ status.percent|floatformat:0 }}%）</span>{% endif %}
+        {% if status.alpha != None %}<span>うち＋α {{ status.alpha }}件</span>{% endif %}
+    {% endif %}
+</span>
+{% endif %}
