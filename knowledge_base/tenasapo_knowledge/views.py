@@ -2436,15 +2436,7 @@ class TipsUpdateView(FormView):
         context['tip_images'] = self.tip.images.all().order_by('uploaded_at', 'id')
         context['tip_attachments'] = self.tip.attachments.all().order_by('uploaded_at', 'id')
         context['reference_links_json'] = json.dumps(self.tip.reference_links or [])
-        candidate = (self.request.POST.get('next') or self.request.GET.get('next') or '').strip()
-        if candidate and url_has_allowed_host_and_scheme(
-            url=candidate,
-            allowed_hosts={self.request.get_host()},
-            require_https=self.request.is_secure(),
-        ):
-            context['return_to'] = candidate
-        else:
-            context['return_to'] = ''
+        context['return_to'] = resolve_next_path(self.request, 'tip_list')
         context['is_demo_user'] = is_demo_user(self.request.user)
         return context
 
@@ -4324,15 +4316,7 @@ class KnowledgeArticleUpdateView(ArticleEditorRequiredMixin, FormView):
         )
         context['target_os_version_map_json'] = json.dumps(TARGET_OS_VERSION_MAP, ensure_ascii=False)
         context['target_os_entries_json'] = json.dumps(target_os_entries_for_form(context['form']), ensure_ascii=False)
-        candidate = (self.request.POST.get('next') or self.request.GET.get('next') or '').strip()
-        if candidate and url_has_allowed_host_and_scheme(
-            url=candidate,
-            allowed_hosts={self.request.get_host()},
-            require_https=self.request.is_secure(),
-        ):
-            context['return_to'] = candidate
-        else:
-            context['return_to'] = ''
+        context['return_to'] = resolve_next_path(self.request, 'article_list')
         context['is_demo_user'] = is_demo_user(self.request.user)
         return context
 

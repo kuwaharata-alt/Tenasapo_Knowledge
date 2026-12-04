@@ -257,7 +257,7 @@
                                                             aria-expanded="false"
                                                         ><i class="bi bi-three-dots-vertical" aria-hidden="true"></i></button>
                                                         <div id="articleActions{{ article.id }}" popover="auto" class="knowledge-action-menu">
-                                                            <a class="dropdown-item" href="{% url 'article_edit' article.id %}?next={{ request.get_full_path|urlencode }}">編集</a>
+                                                            <a class="dropdown-item" data-knowledge-edit-link href="{% url 'article_edit' article.id %}?next={{ request.get_full_path|urlencode }}">編集</a>
                                                             {% if article.approval_status == 'approved' or article.ai_review or article.remand_reason %}
                                                                 <button
                                                                     class="dropdown-item knowledge-review-btn"
@@ -464,6 +464,7 @@
 }
 </style>
 
+{% include "includes/knowledge_list_edit_scroll.html" %}
 <script>
 document.addEventListener('DOMContentLoaded', function() {
     const trackUrl = "{% url 'faq_answer_track_view' %}";
@@ -553,6 +554,7 @@ document.addEventListener('DOMContentLoaded', function() {
         if (!scrollContainer) return;
 
         const ensureVisible = () => {
+            if (scrollContainer.dataset.knowledgeScrollRestoring === 'true') return;
             const rect = accordionItem.getBoundingClientRect();
             const viewport = scrollContainer.getBoundingClientRect();
             const topLimit = viewport.top + 12;

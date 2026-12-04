@@ -1,0 +1,81 @@
+<script>
+(() => {
+    const results = document.querySelector('.knowledge-results');
+    if (!results) return;
+    // Fragments are not part of the server's next URL; keep all query parameters exact.
+    const listUrl = location.href.split('#')[0];
+    const key = 'knowledge-list-edit-scroll:' + listUrl;
+    const maxAge = 24 * 60 * 60 * 1000;
+    const coordinate = value => Number.isFinite(value) && value >= 0 && value <= Number.MAX_SAFE_INTEGER;
+    const remove = () => { try { sessionStorage.removeItem(key); } catch (_) {} };
+    let saved = null;
+    try {
+        const raw = sessionStorage.getItem(key);
+        if (raw) {
+            const state = JSON.parse(raw);
+            if (state && state.url === listUrl && coordinate(state.x) && coordinate(state.y)
+                && Number.isFinite(state.savedAt) && state.savedAt <= Date.now()
+                && Date.now() - state.savedAt <= maxAge) {
+                saved = state;
+            } else if (!state || state.url === listUrl) {
+                remove();
+            }
+        }
+    } catch (_) { remove(); }
+
+    if (saved) {
+        remove(); // Only a matching list consumes the state, never an edit/other URL.
+        results.dataset.knowledgeScrollRestoring = 'true';
+        let active = true;
+        let observer;
+        const apply = () => {
+            if (!active) return;
+            results.scrollTo({left: saved.x, top: saved.y, behavior: 'instant'});
+        };
+        const stop = () => {
+            active = false;
+            delete results.dataset.knowledgeScrollRestoring;
+            if (observer) observer.disconnect();
+            results.removeEventListener('shown.bs.collapse', afterLayout);
+            ['wheel', 'touchstart', 'pointerdown', 'keydown'].forEach(type => {
+                document.removeEventListener(type, stop, true);
+            });
+        };
+        const afterLayout = () => requestAnimationFrame(() => requestAnimationFrame(apply));
+        ['wheel', 'touchstart', 'pointerdown', 'keydown'].forEach(type => {
+            document.addEventListener(type, stop, {capture: true, passive: true});
+        });
+        results.addEventListener('shown.bs.collapse', afterLayout);
+        const restore = () => {
+            if (!active) return;
+            // Load, fonts and collapse transitions can change the inner scroll range.
+            if (window.ResizeObserver) {
+                observer = new ResizeObserver(afterLayout);
+                observer.observe(results);
+                if (results.firstElementChild) observer.observe(results.firstElementChild);
+            }
+            if (document.fonts) document.fonts.ready.then(afterLayout);
+            afterLayout();
+            setTimeout(() => { apply(); stop(); }, 1000);
+        };
+        if (document.readyState === 'complete') restore();
+        else window.addEventListener('load', restore, {once: true});
+    }
+
+    results.addEventListener('click', event => {
+        if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey
+            || event.shiftKey || event.altKey) return;
+        const link = event.target.closest('a[data-knowledge-edit-link]');
+        if (!link || !results.contains(link) || link.hasAttribute('download')) return;
+        const target = link.getAttribute('target') || document.querySelector('base[target]')?.target || '';
+        if (target && target.toLowerCase() !== '_self') return;
+        const destination = new URL(link.href, location.href);
+        if (destination.origin !== location.origin) return;
+        const x = results.scrollLeft, y = results.scrollTop;
+        if (!coordinate(x) || !coordinate(y)) return;
+        try {
+            sessionStorage.setItem(key, JSON.stringify({url: listUrl, x, y, savedAt: Date.now()}));
+        } catch (_) {} // Private browsing/quota restrictions must not block navigation.
+    }, true);
+})();
+</script>

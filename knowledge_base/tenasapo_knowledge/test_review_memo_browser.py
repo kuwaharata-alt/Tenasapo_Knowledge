@@ -116,6 +116,13 @@ document.addEventListener('DOMContentLoaded', async () => {
         const save = byId('reviewMemoSaveBtn'), message = byId('reviewMemoMessage');
         const originalUrl = location.href;
         const scroller = document.querySelector('.review-results');
+        const actionCell = tipMemo.closest('td');
+        const rootFontSize = parseFloat(getComputedStyle(document.documentElement).fontSize);
+        assert(actionCell.getBoundingClientRect().width >= 18 * rootFontSize - 1, 'wider action column');
+        const actionButtons = [...actionCell.querySelector('.review-main-actions').children];
+        const actionTop = actionButtons[0].getBoundingClientRect().top;
+        assert(actionButtons.length === 3 && actionButtons.every(button =>
+            Math.abs(button.getBoundingClientRect().top - actionTop) < 1), 'edit review memo fit one row');
         scroller.scrollTop = 40;
         const scroll = scroller.scrollTop;
         await open(faqMemo);

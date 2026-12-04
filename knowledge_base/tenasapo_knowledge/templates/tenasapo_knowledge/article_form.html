@@ -30,6 +30,7 @@
         <form class="card shadow-sm" method="post" enctype="multipart/form-data" id="articleMainForm" data-knowledge-completion="faq">
             <div class="card-body p-4">
                 {% csrf_token %}
+                {% if article %}<input type="hidden" name="next" value="{{ return_to }}">{% endif %}
                 <input type="hidden" name="submit_action" id="id_submit_action" value="{% if article_approval_status == 'remanded' %}correct{% else %}update{% endif %}">
                 {% if form.non_field_errors %}
                     <div class="alert alert-danger" role="alert">{{ form.non_field_errors }}</div>
@@ -288,7 +289,7 @@
                 </div>
             </div>
             <div class="card-footer bg-white d-flex justify-content-end gap-2 p-3">
-                <a class="btn btn-outline-secondary" href="{% url 'article_list' %}">戻る</a>
+                <a class="btn btn-outline-secondary" href="{% if article %}{{ return_to }}{% else %}{% url 'article_list' %}{% endif %}">戻る</a>
                 {% if article and article_approval_status == 'remanded' %}
                     <button class="btn btn-warning text-dark fw-semibold shadow-sm" type="submit" id="faqCorrectBtn">修正</button>
                 {% endif %}

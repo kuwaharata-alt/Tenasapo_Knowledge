@@ -250,7 +250,7 @@
                                                             aria-expanded="false"
                                                         ><i class="bi bi-three-dots-vertical" aria-hidden="true"></i></button>
                                                         <div id="tipsActions{{ tip.id }}" popover="auto" class="knowledge-action-menu">
-                                                            <a class="dropdown-item" href="{% url 'tip_edit' tip.id %}?next={{ request.get_full_path|urlencode }}">編集</a>
+                                                            <a class="dropdown-item" data-knowledge-edit-link href="{% url 'tip_edit' tip.id %}?next={{ request.get_full_path|urlencode }}">編集</a>
                                                             {% if tip.approval_status == 'approved' or tip.ai_review or tip.remand_reason %}
                                                                 <button
                                                                     class="dropdown-item knowledge-review-btn"
@@ -460,6 +460,7 @@
     </div>
 </div>
 
+{% include "includes/knowledge_list_edit_scroll.html" %}
 <script type="module">
 import * as pdfjsLib from 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.2.67/pdf.min.mjs';
 pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.2.67/pdf.worker.min.mjs';
@@ -565,6 +566,7 @@ function adjustExpandedItemIntoView(panel) {
     if (!scrollContainer) return;
 
     const ensureVisible = () => {
+        if (scrollContainer.dataset.knowledgeScrollRestoring === 'true') return;
         const rect = accordionItem.getBoundingClientRect();
         const viewport = scrollContainer.getBoundingClientRect();
         const topLimit = viewport.top + 12;
