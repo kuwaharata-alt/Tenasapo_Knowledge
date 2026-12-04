@@ -83,8 +83,21 @@ assert(!results.dataset.knowledgeScrollRestoring, 'release accordion suppression
 results.scrollTo({top:90,left:20,behavior:'instant'});
 REEXECUTE
 assert(results.scrollTop === 90 && results.scrollLeft === 20, 'state restores only once');
+// 'auto' inherits this fixture's smooth CSS. Headless compositor timing differs
+// across platforms; verify the production request and geometry, not animation.
+const nativeScrollTo = results.scrollTo.bind(results);
+const ordinaryScrollRequests = [];
+results.scrollTo = options => {
+ ordinaryScrollRequests.push({...options});
+ nativeScrollTo({...options, behavior:'instant'});
+};
+const expectedTop = results.scrollTop + document.querySelector('.faq-item').getBoundingClientRect().top
+    - results.getBoundingClientRect().top - 12;
 adjustExpandedItemIntoView(document.getElementById('panel'));
-assert(results.scrollTop !== 90, 'ordinary accordion auto-scroll still works');
+assert(ordinaryScrollRequests.length === 1, 'ordinary accordion requests scrolling after restoration');
+assert(ordinaryScrollRequests[0].behavior === 'auto'
+    && Math.abs(ordinaryScrollRequests[0].top - expectedTop) < 1, 'ordinary accordion requests correct target');
+assert(Math.abs(results.scrollTop - expectedTop) < 1, 'ordinary accordion positions item at viewport inset');
 ''', kind=kind, setup="document.getElementById('content').style.height='220px';", during='''
 setTimeout(() => {
  document.getElementById('content').style.height='2200px';
